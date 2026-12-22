@@ -1,0 +1,345 @@
+// AURORA APEX KART — game shell: menus, garage, cups, input (keyboard + mouse), race loop.
+import { TRACKS, CUPS, KARTS, ITEMS, itemById } from './data.js';
+import { buildTrack, makeRace, updateRace, useItem, standings, fmtTime, SEG_LEN, MAX_SPEED } from './engine.js';
+import { renderRace, drawSky, drawKart, W, H } from './render.js';
+import { KartAudio } from './audio.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const toastEl = document.getElementById('toast');
+const audio = new KartAudio();
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot');
+
+const S = {
+  screen: 'title', kart: KARTS[0], cup: CUPS[2], cupIndex: 0, cupPoints: {},
+  track: null, race: null, paused: false, skyOffset: 0, time: 0, steerVisual: 0,
+  keys: {}, mouseSteer: 0, mouseDown: false, lastCount: 9, resultsShown: false,
+};
+let toastTimer = null;
+function toast(msg, ms = 2600) {
+  toastEl.textContent = msg; toastEl.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
+}
+function el(html) { overlay.innerHTML = html; }
+function clearOverlay() { overlay.innerHTML = ''; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ---------- screens ----------
+function showTitle() {
+  S.screen = 'title'; S.race = null;
+  el(`<div class="panel">
+    <h1 class="title">AURORA APEX KART</h1>
+    <div class="scale-banner">12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS · 6 KARTS</div>
+    <p class="tagline">Drift through sunset coasts, neon canyons, sakura switchbacks and a volcanic caldera.
+    Grab item boxes, charge drift boosts, and cross the finish <b>first</b> against 11 rivals.</p>
+    <div class="btnrow">
+      <button class="big" id="b-race">🏁 GRAND PRIX</button>
+      <button id="b-garage">🛠 Garage</button>
+      <button id="b-tracks">🗺 Tracks &amp; Cups</button>
+      <button id="b-how">❓ How to Play</button>
+    </div>
+    <p class="small">Your kart: <b>${esc(S.kart.name)}</b> · Cup: <b>${esc(S.cup.name)}</b> · ↑/W drive · ←→ steer · SHIFT drift · SPACE item · M mute</p>
+  </div>`);
+  document.getElementById('b-race').onclick = () => { audio.ensure(); audio.click(); startCup(); };
+  document.getElementById('b-garage').onclick = () => { audio.ensure(); audio.click(); showGarage(); };
+  document.getElementById('b-tracks').onclick = () => { audio.ensure(); audio.click(); showTracks(); };
+  document.getElementById('b-how').onclick = () => { audio.ensure(); audio.click(); showHow(); };
+}
+function statBar(label, v) {
+  return `<div class="stat"><span style="width:64px">${label}</span><span class="bar"><span class="fill" style="display:block;width:${v * 10}%"></span></span><span>${v}</span></div>`;
+}
+function showGarage() {
+  S.screen = 'garage';
+  el(`<div class="panel" style="width:1060px">
+    <h2 class="head">🛠 Choose Your Kart</h2>
+    <p class="sub">Six original machines. Stats change real physics: top speed, launch, steering and shove weight.</p>
+    <div class="cards">${KARTS.map(k => `
+      <div class="card ${k.id === S.kart.id ? 'sel' : ''}" data-kart="${k.id}">
+        <div class="swatch" style="background:linear-gradient(92deg, ${k.color}, ${k.trim})"></div>
+        <h3>${esc(k.name)}</h3><p>${esc(k.blurb)}</p>
+        ${statBar('SPEED', k.speed)}${statBar('ACCEL', k.accel)}${statBar('HANDLE', k.handling)}${statBar('WEIGHT', k.weight)}
+      </div>`).join('')}
+    </div>
+    <div class="btnrow"><button class="big" id="b-go">🏁 Race with ${esc(S.kart.name)}</button>
+    <button class="ghost" id="b-back">← Title</button></div>
+  </div>`);
+  overlay.querySelectorAll('[data-kart]').forEach(c => c.onclick = () => {
+    S.kart = KARTS.find(k => k.id === c.dataset.kart); audio.click(); showGarage();
+  });
+  document.getElementById('b-go').onclick = () => { audio.click(); startCup(); };
+  document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
+}
+function showTracks() {
+  S.screen = 'tracks';
+  el(`<div class="panel" style="width:1120px">
+    <h2 class="head">🗺 Tracks &amp; Cups</h2>
+    <p class="sub">Pick a cup — points carry across its tracks (15/12/10/8/6/5/4/3/2/1…).</p>
+    <div class="cards four">${TRACKS.map(t => `
+      <div class="card"><div class="swatch" style="background:linear-gradient(180deg, ${t.sky[1]}, ${t.sky[3]})"></div>
+      <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><p><b>${t.laps} laps</b> · ${t.difficulty} · ${esc(t.cup)}</p></div>`).join('')}
+    </div>
+    <div class="cards">${CUPS.map((c, i) => `
+      <div class="card ${c.name === S.cup.name ? 'sel' : ''}" data-cup="${i}">
+      <h3>🏆 ${esc(c.name)}</h3><p>${esc(c.blurb)}</p><p><b>${c.tracks.length} races</b></p></div>`).join('')}
+    </div>
+    <div class="btnrow"><button class="big" id="b-go">🏁 Start ${esc(S.cup.name)}</button>
+    <button class="ghost" id="b-back">← Title</button></div>
+  </div>`);
+  overlay.querySelectorAll('[data-cup]').forEach(c => c.onclick = () => { S.cup = CUPS[Number(c.dataset.cup)]; audio.click(); showTracks(); });
+  document.getElementById('b-go').onclick = () => { audio.click(); startCup(); };
+  document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
+}
+function showHow() {
+  S.screen = 'how';
+  el(`<div class="panel" style="width:860px">
+    <h2 class="head">❓ How to Play</h2>
+    <p class="sub">Finish first over 3 laps. Item boxes hold 9 original items — leaders get defence, tail-enders get fireworks.</p>
+    <div class="keys">
+      <span><kbd>↑</kbd> <kbd>W</kbd></span><span>Accelerate (hold at countdown for a launch)</span>
+      <span><kbd>←</kbd><kbd>→</kbd> <kbd>A</kbd><kbd>D</kbd> / mouse</span><span>Steer — move the mouse to lean, hold click to drive</span>
+      <span><kbd>↓</kbd> <kbd>S</kbd></span><span>Brake / reverse</span>
+      <span><kbd>SHIFT</kbd> + steer</span><span>Drift! Release for a mini-turbo (blue, then orange)</span>
+      <span><kbd>SPACE</kbd> <kbd>E</kbd> / right-click</span><span>Use item</span>
+      <span><kbd>P</kbd> pause · <kbd>M</kbd> mute · <kbd>R</kbd> restart</span><span></span>
+    </div>
+    <p class="tagline" style="margin-top:16px">${ITEMS.map(i => `<span style="color:${i.color}">${i.icon}</span> ${esc(i.name)}`).join(' · ')}</p>
+    <div class="btnrow"><button class="big" id="b-go">🏁 Race!</button><button class="ghost" id="b-back">← Title</button></div>
+  </div>`);
+  document.getElementById('b-go').onclick = () => { audio.click(); startCup(); };
+  document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
+}
+
+// ---------- race flow ----------
+function startCup() { S.cupIndex = 0; S.cupPoints = {}; startRace(); }
+function startRace() {
+  const trackDef = TRACKS.find(t => t.id === S.cup.tracks[S.cupIndex]);
+  S.track = buildTrack(trackDef);
+  S.race = makeRace(S.track, S.kart, trackDef.laps);
+  S.screen = 'race'; S.paused = false; S.resultsShown = false; S.lastCount = 9;
+  clearOverlay();
+  audio.ensure(); audio.startMusic();
+  toast(`🏁 ${S.cup.name} — Race ${S.cupIndex + 1}/${S.cup.tracks.length}: ${trackDef.name} · ${trackDef.laps} laps`, 3400);
+}
+const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1, 0, 0];
+function showResults() {
+  S.resultsShown = true;
+  const race = S.race, board = standings(race);
+  board.forEach((r, i) => { S.cupPoints[r.name] = (S.cupPoints[r.name] || 0) + (POINTS[i] || 0); });
+  const pos = race.finalPos;
+  const cupBoard = Object.entries(S.cupPoints).sort((a, b) => b[1] - a[1]);
+  const lastRace = S.cupIndex >= S.cup.tracks.length - 1;
+  const medal = pos === 1 ? '🏆 VICTORY — YOU CROSSED FIRST!' : pos <= 3 ? `🥉 Podium finish — ${pos}${pos === 2 ? 'nd' : 'rd'} place!` : `🏁 Finished ${pos}th of 12`;
+  const top3 = board.slice(0, 3);
+  el(`<div class="panel" style="width:900px">
+    <h2 class="head">${medal}</h2>
+    <p class="sub">${esc(race.track.trackDef.name)} · time ${fmtTime(race.time)} · best lap ${fmtTime(race.bestLap)} · ${esc(S.kart.name)}</p>
+    <div class="podium">
+      <div class="step p2">🥈<br>${esc(top3[1]?.name ?? '')}</div>
+      <div class="step p1">👑<br>${esc(top3[0]?.name ?? '')}</div>
+      <div class="step p3">🥉<br>${esc(top3[2]?.name ?? '')}</div>
+    </div>
+    <table class="results"><tr><th>#</th><th>Racer</th><th>Pts</th><th>${esc(S.cup.name)} total</th></tr>
+    ${board.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>+${POINTS[i] || 0}</td><td>${S.cupPoints[r.name] || 0}</td></tr>`).join('')}
+    </table>
+    ${lastRace ? `<p class="scale-banner">🏆 ${esc(S.cup.name)} champion: ${esc(cupBoard[0][0])} — ${cupBoard[0][1]} pts</p>` : ''}
+    <div class="btnrow">
+      ${lastRace ? '<button class="big" id="b-again">🏆 New Grand Prix</button>' : `<button class="big" id="b-next">▶ Next race (${S.cupIndex + 2}/${S.cup.tracks.length})</button>`}
+      <button id="b-retry">↻ Retry track</button>
+      <button class="ghost" id="b-title">Title</button>
+    </div>
+  </div>`);
+  audio.fanfare(); audio.stopMusic();
+  const next = document.getElementById('b-next');
+  if (next) next.onclick = () => { S.cupIndex++; audio.click(); startRace(); };
+  const again = document.getElementById('b-again');
+  if (again) again.onclick = () => { audio.click(); startCup(); };
+  document.getElementById('b-retry').onclick = () => {
+    board.forEach((r, i) => { S.cupPoints[r.name] -= (POINTS[i] || 0); });
+    audio.click(); startRace();
+  };
+  document.getElementById('b-title').onclick = () => { audio.click(); showTitle(); };
+}
+function showPause() {
+  el(`<div class="panel"><h2 class="head">⏸ Paused</h2>
+    <p class="sub">${esc(S.race.track.trackDef.name)} · LAP ${Math.min(S.race.lap, S.race.laps)}/${S.race.laps}</p>
+    <div class="btnrow"><button class="big" id="b-resume">▶ Resume</button>
+    <button id="b-restart">↻ Restart</button><button class="ghost" id="b-quit">Quit to title</button></div></div>`);
+  document.getElementById('b-resume').onclick = () => { S.paused = false; clearOverlay(); };
+  document.getElementById('b-restart').onclick = () => { S.paused = false; startRace(); };
+  document.getElementById('b-quit').onclick = () => { S.paused = false; audio.stopMusic(); showTitle(); };
+}
+
+// ---------- input ----------
+addEventListener('keydown', e => {
+  S.keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  audio.ensure();
+  if (e.code === 'KeyM') toast(audio.toggleMute() ? '🔇 Sound off' : '🔊 Sound on');
+  if (S.screen === 'race' && S.race) {
+    if (e.code === 'Space' || e.code === 'KeyE') fireItem();
+    if (e.code === 'KeyP' || e.code === 'Escape') { S.paused = !S.paused; S.paused ? showPause() : clearOverlay(); }
+    if (e.code === 'KeyR' && !S.resultsShown) startRace();
+  } else if (e.code === 'Enter' || e.code === 'Space') {
+    const b = overlay.querySelector('button.big'); if (b) b.click();
+  }
+});
+addEventListener('keyup', e => { S.keys[e.code] = false; });
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  const rel = (e.clientX - r.left) / r.width - 0.5;
+  S.mouseSteer = Math.abs(rel) < 0.06 ? 0 : Math.max(-1, Math.min(1, rel * 2.4));
+});
+canvas.addEventListener('mousedown', e => {
+  audio.ensure();
+  if (e.button === 2) fireItem(); else S.mouseDown = true;
+});
+addEventListener('mouseup', () => { S.mouseDown = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+function fireItem() {
+  if (!S.race) return;
+  if (useItem(S.race)) { /* sound via events */ }
+}
+function readInput() {
+  const k = S.keys;
+  return {
+    up: !!(k.ArrowUp || k.KeyW || S.mouseDown),
+    down: !!(k.ArrowDown || k.KeyS),
+    left: !!(k.ArrowLeft || k.KeyA),
+    right: !!(k.ArrowRight || k.KeyD),
+    drift: !!(k.ShiftLeft || k.ShiftRight),
+    mouseSteer: (k.ArrowLeft || k.ArrowRight || k.KeyA || k.KeyD) ? 0 : S.mouseSteer * 0.85,
+  };
+}
+function handleEvents(race) {
+  for (const ev of race.events) {
+    if (ev.type === 'go') audio.countBeep(true);
+    else if (ev.type === 'pickup') { audio.pickup(); toast(`🎁 Item: ${itemById(ev.item).icon} ${itemById(ev.item).name} — SPACE to use`, 2200); }
+    else if (ev.type === 'boost' || ev.type === 'driftBoost') { audio.boost(); if (ev.big) toast('🔥 ORANGE DRIFT BOOST!'); }
+    else if (ev.type === 'shield') audio.shieldUp();
+    else if (ev.type === 'bolt') { audio.bolt(); toast('⚡ STORM BOLT — field shrunk!'); }
+    else if (ev.type === 'frost') toast('❄ FROST WAVE — rivals frozen!');
+    else if (ev.type === 'hit' || ev.type === 'shieldBlock') audio.hit();
+    else if (ev.type === 'seekerHit') toast(`◎ Seeker Orb spun ${ev.name}!`);
+    else if (ev.type === 'starHit') toast(`★ You launched ${ev.name}!`);
+    else if (ev.type === 'lap') audio.lap(false);
+    else if (ev.type === 'finalLap') { audio.lap(true); toast('🏁 FINAL LAP!'); }
+    else if (ev.type === 'finish') { audio.fanfare(); setTimeout(() => { if (S.race === race && !S.resultsShown) showResults(); }, 1600); }
+  }
+}
+
+// ---------- screenshot staging (real game state, deterministic) ----------
+function stageShot(name) {
+  const trackDef = TRACKS[0];
+  S.track = buildTrack(trackDef);
+  S.race = makeRace(S.track, KARTS[0], 3);
+  const race = S.race, L = S.track.length;
+  const place = (r, dist, offset, speedRatio = 0.9) => {
+    r.dist = dist; r.z = ((dist % L) + L) % L; r.offset = offset;
+    r.lap = Math.max(1, Math.floor(dist / L) + 1); r.speed = MAX_SPEED * speedRatio;
+  };
+  S.screen = 'race'; clearOverlay();
+  if (name === 'grid') {
+    race.state = 'countdown'; race.countdown = 2.6;
+    race.message = ''; race.time = 0;
+    // full 12-kart grid ahead of the player, finish arch in view
+    race.racers.forEach((r, i) => {
+      if (r.isPlayer) { place(r, -SEG_LEN * 19.5, -0.45, 0); }
+      else place(r, -SEG_LEN * (1 + i * 1.5), [-0.62, 0.55, -0.25, 0.7, -0.7, 0.2][i % 6], 0);
+    });
+    race.position = ((race.player.dist % L) + L) % L; race.playerX = -0.45; race.speed = 0; race.lap = 1;
+  } else if (name === 'items') {
+    race.state = 'racing'; race.time = 74.3; race.lap = 2; race.player.lap = 2;
+    const boxSeg = Math.floor(S.track.segments.length * 0.38);
+    const base = L + boxSeg * SEG_LEN - SEG_LEN * 16;
+    place(race.player, base, 0.1); race.position = ((base % L) + L) % L;
+    race.playerX = 0.1; race.speed = MAX_SPEED * 0.92;
+    race.item = 'star'; race.itemCount = 1; race.roulette = 0;
+    race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * (i === 0 ? 15 : i === 2 ? 26 : -7 * i), [-0.55, 0.5, -0.2, 0.65][i % 4]));
+    race.message = 'ITEM BOXES AHEAD!'; race.messageT = 3;
+  } else if (name === 'finish') {
+    race.state = 'racing'; race.time = 168.4; race.lap = 3; race.player.lap = 3;
+    race.bestLap = 54.2;
+    const base = 2 * L - SEG_LEN * 10;
+    place(race.player, base, 0); race.position = ((base % L) + L) % L;
+    race.playerX = 0; race.speed = MAX_SPEED * 1.02; race.boostT = 1.4;
+    race.racers.slice(1).forEach((r, i) => place(r, base - SEG_LEN * (7 + i * 6), [-0.6, 0.55, -0.25, 0.3][i % 4]));
+    race.message = 'FINISH — YOU FIRST!'; race.messageT = 3;
+  } else { // cover: mid-drift action, rivals alongside, item row ahead
+    race.state = 'racing'; race.time = 96.7; race.lap = 2; race.player.lap = 2;
+    race.bestLap = 55.8;
+    const boxSeg = Math.floor(S.track.segments.length * 0.62);
+    const base = L + boxSeg * SEG_LEN - SEG_LEN * 30;
+    place(race.player, base, -0.25); race.position = ((base % L) + L) % L;
+    race.playerX = -0.25; race.speed = MAX_SPEED * 0.97;
+    race.drift = 1; race.driftDir = 1; race.driftCharge = 1.9; race.boostT = 0.9;
+    race.item = 'triple'; race.itemCount = 3;
+    const spots = [[10, 0.55], [19, -0.6], [-8, 0.65], [-16, -0.7], [-24, 0.25], [-32, 0.3], [-42, -0.4], [-54, -0.5], [-68, 0.55], [-84, 0.6], [-102, -0.3]];
+    race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * spots[i][0], spots[i][1]));
+    race.message = ''; race.messageT = 0;
+  }
+  S.skyOffset = 900; S.time = 12.5; S.steerVisual = name === 'cover' ? 0.7 : 0;
+  renderRace(ctx, race, S);
+  if (name === 'finish') drawConfetti();
+  if (name === 'cover') drawCoverTitle();
+}
+function drawCoverTitle() {
+  ctx.save(); ctx.textAlign = 'center';
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(10,14,32,0.75)';
+  ctx.strokeText('AURORA APEX KART', W / 2, 168);
+  const g = ctx.createLinearGradient(W / 2 - 340, 0, W / 2 + 340, 0);
+  g.addColorStop(0, '#35f0d0'); g.addColorStop(0.5, '#ff8fb5'); g.addColorStop(1, '#ffd97a');
+  ctx.fillStyle = g; ctx.fillText('AURORA APEX KART', W / 2, 168);
+  ctx.font = '900 27px system-ui, sans-serif';
+  ctx.strokeText('12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS', W / 2, 206);
+  ctx.fillStyle = '#ffffff'; ctx.fillText('12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS', W / 2, 206);
+  ctx.restore();
+}
+function drawConfetti() {
+  const cols = ['#ff5d73', '#ffd97a', '#35f0d0', '#8e7bff', '#7ee85a', '#ff8fb5'];
+  for (let i = 0; i < 220; i++) {
+    ctx.save();
+    ctx.translate((i * 197 + 60) % W, (i * 131 + 30) % (H * 0.72));
+    ctx.rotate(i * 1.37); ctx.fillStyle = cols[i % cols.length];
+    ctx.fillRect(-6, -3, 12, 6); ctx.restore();
+  }
+}
+
+// ---------- main loop ----------
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  S.time += dt;
+  if (SHOT) return; // staged still frame for screenshots
+  if (S.screen === 'race' && S.race) {
+    if (!S.paused) {
+      const input = readInput();
+      S.steerVisual += (((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.mouseSteer) - S.steerVisual) * Math.min(1, dt * 8);
+      const before = Math.ceil(S.race.countdown);
+      updateRace(S.race, input, dt);
+      const after = Math.ceil(S.race.countdown);
+      if (S.race.state === 'countdown' && after !== before && after >= 1 && after <= 3) audio.countBeep(false);
+      handleEvents(S.race);
+      S.skyOffset += S.race.speed * dt * 0.004 * (1 + Math.abs(S.race.playerX));
+      audio.setEngine(S.race.speed / MAX_SPEED, !!S.race.drift, S.race.state === 'racing');
+    }
+    renderRace(ctx, S.race, S);
+  } else {
+    // Animated title backdrop: sunset coast with a hero kart.
+    S.skyOffset += dt * 26;
+    drawSky(ctx, TRACKS[0], S.skyOffset, S.time);
+    ctx.fillStyle = TRACKS[0].groundA; ctx.fillRect(0, H * 0.6, W, H * 0.4);
+    ctx.fillStyle = TRACKS[0].road;
+    ctx.beginPath(); ctx.moveTo(W * 0.38, H * 0.6); ctx.lineTo(W * 0.62, H * 0.6); ctx.lineTo(W * 0.94, H); ctx.lineTo(W * 0.06, H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffe9a8';
+    for (let i = 0; i < 6; i++) { const y = H * 0.63 + i * i * 9; ctx.fillRect(W / 2 - 3 - i * 2, y, 6 + i * 4, 12 + i * 5); }
+    drawKart(ctx, W * 0.5, H - 34 + Math.sin(S.time * 3) * 4, 1.5, S.kart.color, S.kart.trim, { number: 1, boost: true });
+    drawKart(ctx, W * 0.24, H - 120, 0.95, '#35c8f0', '#ffffff', { number: 2, name: 'Nova' });
+    drawKart(ctx, W * 0.76, H - 120, 0.95, '#7ee85a', '#123d1a', { number: 3, name: 'Kaito' });
+  }
+}
+if (SHOT) stageShot(SHOT); else showTitle();
+requestAnimationFrame(frame);

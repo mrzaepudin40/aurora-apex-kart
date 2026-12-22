@@ -1,0 +1,1 @@
+{"description":"Aurora Apex Kart — 12 racers, 4 tracks, 9 items, 3 cups. A complete offline kart racer for desktop browsers.","license":"MIT","name":"aurora-apex-kart","private":true,"scripts":{"serve":"node serve.ts","test":"node --test tests/"},"type":"module","version":"1.0.0"}

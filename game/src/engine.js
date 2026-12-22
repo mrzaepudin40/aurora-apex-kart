@@ -1,0 +1,271 @@
+// Race engine: pseudo-3D segment track, kart physics, drift, AI rivals, items, laps, positions.
+import { RACERS, rollItem } from './data.js';
+
+export const SEG_LEN = 200, ROAD_W = 2100, RUMBLE = 3, CAM_H = 1150, CAM_DEPTH = 0.84;
+export const MAX_SPEED = SEG_LEN * 60, CENTRIFUGAL = 0.31;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const overlap = (x1, w1, x2, w2, p = 1) => {
+  const h1 = w1 * p / 2, h2 = w2 * p / 2;
+  return !(x1 + h1 < x2 - h2 || x1 - h1 > x2 + h2);
+};
+function easeIn(a, b, t) { return a + (b - a) * t * t; }
+function easeInOut(a, b, t) { return a + (b - a) * (-Math.cos(t * Math.PI) / 2 + 0.5); }
+
+export function buildTrack(trackDef) {
+  const segments = [];
+  const addSeg = (curve, y) => {
+    const n = segments.length;
+    segments.push({
+      index: n, curve,
+      p1: { world: { y: lastY(segments), z: n * SEG_LEN }, camera: {}, screen: {} },
+      p2: { world: { y, z: (n + 1) * SEG_LEN }, camera: {}, screen: {} },
+      sprites: [], karts: [], boxes: [], traps: [], fog: 0, clip: 0, looped: false,
+      color: Math.floor(n / RUMBLE) % 2,
+    });
+  };
+  const lastY = segs => segs.length === 0 ? 0 : segs[segs.length - 1].p2.world.y;
+  const addRoad = (enter, hold, leave, curve, dy) => {
+    const startY = lastY(segments), endY = startY + dy * SEG_LEN, total = enter + hold + leave;
+    for (let n = 0; n < enter; n++) addSeg(easeIn(0, curve, n / enter), easeInOut(startY, endY, n / total));
+    for (let n = 0; n < hold; n++) addSeg(curve, easeInOut(startY, endY, (enter + n) / total));
+    for (let n = 0; n < leave; n++) addSeg(easeInOut(curve, 0, n / leave), easeInOut(startY, endY, (enter + hold + n) / total));
+  };
+  for (const [len, curve, dy] of trackDef.layout) {
+    const third = Math.floor(len / 3);
+    addRoad(third, third, len - third * 2, curve, dy);
+  }
+  // Flatten the finish straight so the line reads clearly, then close the loop height.
+  const totalY = lastY(segments);
+  segments.forEach((s, i) => { const fix = totalY * i / segments.length; s.p1.world.y -= fix; s.p2.world.y -= totalY * (i + 1) / segments.length; });
+  // Roadside sprites + item box rows + start/finish paint.
+  let seed = trackDef.id.length * 7919 + 13;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  segments.forEach((s, i) => {
+    if (i % 7 === 0) s.sprites.push({ kind: trackDef.sprite, offset: -(1.6 + rnd() * 2.4), scale: 0.8 + rnd() * 0.7 });
+    if (i % 9 === 4) s.sprites.push({ kind: trackDef.sprite, offset: 1.6 + rnd() * 2.6, scale: 0.8 + rnd() * 0.7 });
+    if (i % 53 === 20) s.sprites.push({ kind: 'banner', offset: 0, scale: 1 });
+    if (i % 71 === 35) s.sprites.push({ kind: 'stand', offset: -3.4, scale: 1 });
+    if (i % 97 === 50) s.sprites.push({ kind: 'balloon', offset: 2.8 + rnd() * 2, scale: 1 });
+    if (i % 89 === 60) s.sprites.push({ kind: 'arch', offset: 0, scale: 1 });
+  });
+  const boxRows = [0.14, 0.38, 0.62, 0.86];
+  for (const f of boxRows) {
+    const idx = Math.floor(segments.length * f);
+    for (const off of [-0.62, 0, 0.62]) segments[idx].boxes.push({ offset: off, taken: 0, spin: rnd() * 6 });
+  }
+  segments[2].finish = true; segments[3].finish = true;
+  return { segments, length: segments.length * SEG_LEN, trackDef };
+}
+export const findSegment = (track, z) => track.segments[Math.floor(z / SEG_LEN) % track.segments.length];
+
+export function makeRace(track, kartDef, laps) {
+  const racers = RACERS.map((r, i) => ({
+    ...r, isPlayer: i === 0, grid: i,
+    z: 0, dist: i === 0 ? -SEG_LEN * 19.5 : -SEG_LEN * (1 + i * 1.5), offset: (i % 2 === 0 ? -0.45 : 0.45),
+    speed: 0, lap: 1, finished: false, finishTime: 0, spin: 0, shrink: 0, frozen: 0,
+    wobble: Math.random() * 6.28, itemTimer: 6 + Math.random() * 10, progress: 0,
+  }));
+  for (const r of racers) r.z = ((r.dist % track.length) + track.length) % track.length;
+  return {
+    track, kartDef, laps, racers, player: racers[0],
+    playerX: racers[0].offset, speed: 0, position: track.length - SEG_LEN * 19.5, lap: 1,
+    time: 0, countdown: 3.999, state: 'countdown', message: '', messageT: 0,
+    item: null, itemCount: 0, roulette: 0, shield: 0, star: 0, boostT: 0, magnetT: 0,
+    drift: 0, driftDir: 0, driftCharge: 0, offroad: false, shake: 0, particles: [],
+    bestLap: null, lapStart: 0, lastLap: null, finished: false, finalPos: 0, traps: [],
+    seeker: null, events: [],
+  };
+}
+export function raceProgress(r, trackLen) { return r.dist ?? ((r.lap - 1) * trackLen + ((r.z % trackLen) + trackLen) % trackLen); }
+export function standings(race) {
+  return [...race.racers].sort((a, b) => {
+    if (a.finished && b.finished) return a.finishTime - b.finishTime;
+    if (a.finished) return -1; if (b.finished) return 1;
+    return raceProgress(b, race.track.length) - raceProgress(a, race.track.length);
+  });
+}
+function emit(race, type, data = {}) { race.events.push({ type, ...data }); }
+
+export function useItem(race) {
+  if (!race.item || race.roulette > 0 || race.state !== 'racing') return false;
+  const id = race.item;
+  if (id === 'boost' || id === 'triple') { race.boostT = Math.max(race.boostT, 1.6); emit(race, 'boost'); }
+  else if (id === 'shield') { race.shield = 12; emit(race, 'shield'); }
+  else if (id === 'star') { race.star = 8; race.boostT = Math.max(race.boostT, 2); emit(race, 'star'); }
+  else if (id === 'magnet') { race.magnetT = 5; emit(race, 'magnet'); }
+  else if (id === 'thorn') {
+    const seg = findSegment(race.track, race.position - SEG_LEN * 2);
+    seg.traps.push({ offset: race.playerX, life: 25 }); emit(race, 'trap');
+  } else if (id === 'seeker') {
+    const ahead = standings(race).filter(r => !r.isPlayer && raceProgress(r, race.track.length) > raceProgress(race.player, race.track.length))[0];
+    if (ahead) { race.seeker = { target: ahead, t: 0, z: race.position + SEG_LEN * 3, offset: race.playerX }; emit(race, 'seeker'); }
+    else { race.boostT = 1.2; emit(race, 'boost'); }
+  } else if (id === 'frost') {
+    for (const r of race.racers) if (!r.isPlayer && raceProgress(r, race.track.length) > raceProgress(race.player, race.track.length)) r.frozen = Math.max(r.frozen, 2.2);
+    emit(race, 'frost');
+  } else if (id === 'bolt') {
+    for (const r of race.racers) if (!r.isPlayer) { r.shrink = 6; r.spin = Math.max(r.spin, 0.9); }
+    emit(race, 'bolt');
+  }
+  race.itemCount--;
+  if (race.itemCount <= 0) race.item = null;
+  return true;
+}
+
+export function updateRace(race, input, dt) {
+  const { track, player } = race, trackLen = track.length;
+  race.events.length = 0;
+  if (race.messageT > 0) race.messageT -= dt;
+  if (race.state === 'countdown') {
+    race.countdown -= dt;
+    if (race.countdown <= 0) { race.state = 'racing'; race.message = 'GO!'; race.messageT = 1.2; emit(race, 'go'); }
+    return race;
+  }
+  if (race.state !== 'racing' && race.state !== 'finished') return race;
+  race.time += dt;
+  const seg = findSegment(track, race.position);
+  const speedPct = race.speed / MAX_SPEED;
+  const startPos = race.position;
+  // --- player kart physics (stats from the chosen kart) ---
+  const k = race.kartDef;
+  const topSpeed = MAX_SPEED * (0.9 + k.speed * 0.016) * (race.star > 0 ? 1.12 : 1) * (race.magnetT > 0 ? 1.1 : 1);
+  const accel = MAX_SPEED * (0.16 + k.accel * 0.014);
+  const dx = dt * (1.7 + k.handling * 0.09) * (0.35 + speedPct);
+  const steering = (input.left ? -1 : 0) + (input.right ? 1 : 0) + (input.mouseSteer || 0);
+  // Drift: hold drift while steering at speed to charge a mini-turbo.
+  const wantDrift = input.drift && steering !== 0 && speedPct > 0.45 && Math.abs(race.playerX) < 1.15;
+  if (wantDrift && race.drift === 0) { race.drift = 1; race.driftDir = Math.sign(steering); }
+  if (race.drift && (!input.drift || speedPct < 0.3)) {
+    if (race.driftCharge > 1.6) { race.boostT = Math.max(race.boostT, 1.5); emit(race, 'driftBoost', { big: true }); }
+    else if (race.driftCharge > 0.7) { race.boostT = Math.max(race.boostT, 0.8); emit(race, 'driftBoost'); }
+    race.drift = 0; race.driftCharge = 0;
+  }
+  if (race.drift) {
+    race.driftCharge += dt;
+    race.playerX += race.driftDir * dx * 0.82;
+    if (steering !== 0) race.playerX += steering * dx * 0.35;
+  } else {
+    race.playerX += steering * dx;
+  }
+  race.playerX -= dx * speedPct * seg.curve * CENTRIFUGAL * (race.drift ? 0.55 : 1);
+  if (input.up) race.speed += accel * dt;
+  else if (input.down) race.speed -= MAX_SPEED * 0.55 * dt;
+  else race.speed -= MAX_SPEED * 0.08 * dt;
+  race.offroad = Math.abs(race.playerX) > 1;
+  if (race.offroad && race.speed > MAX_SPEED * 0.32 && race.star <= 0) race.speed -= MAX_SPEED * 0.85 * dt;
+  if (race.boostT > 0) { race.boostT -= dt; race.speed += MAX_SPEED * 0.9 * dt; }
+  if (race.magnetT > 0) race.magnetT -= dt;
+  if (race.shield > 0) race.shield -= dt;
+  if (race.star > 0) race.star -= dt;
+  race.speed = clamp(race.speed, 0, race.boostT > 0 ? topSpeed * 1.22 : topSpeed);
+  race.playerX = clamp(race.playerX, -2.4, 2.4);
+  const prevDist = player.dist;
+  player.dist += race.speed * dt;
+  race.position = ((player.dist % trackLen) + trackLen) % trackLen;
+  player.z = race.position; player.offset = race.playerX; player.speed = race.speed;
+  // Lap crossing (total distance passes a multiple of the track length).
+  if (Math.floor(player.dist / trackLen) > Math.floor(prevDist / trackLen) && player.dist > 0) {
+    const lapTime = race.time - race.lapStart;
+    if (race.lap >= 1 && lapTime > 5) {
+      race.lastLap = lapTime;
+      if (!race.bestLap || lapTime < race.bestLap) race.bestLap = lapTime;
+    }
+    race.lapStart = race.time; race.lap++; player.lap = race.lap;
+    if (race.lap > race.laps && !race.finished) {
+      race.finished = true; player.finished = true; player.finishTime = race.time;
+      race.finalPos = standings(race).findIndex(r => r.isPlayer) + 1;
+      race.state = 'finished'; emit(race, 'finish', { pos: race.finalPos });
+    } else if (race.lap === race.laps) { race.message = 'FINAL LAP!'; race.messageT = 2; emit(race, 'finalLap'); }
+    else { race.message = `LAP ${race.lap}`; race.messageT = 1.6; emit(race, 'lap'); }
+  }
+  // Item boxes.
+  const pSeg = findSegment(track, race.position + SEG_LEN);
+  for (const box of pSeg.boxes) {
+    if (box.taken <= 0 && overlap(race.playerX, 0.55, box.offset, 0.5, 1)) {
+      box.taken = 6;
+      if (!race.item) {
+        const pos = standings(race).findIndex(r => r.isPlayer) + 1;
+        race.item = rollItem(pos); race.itemCount = race.item === 'triple' ? 3 : 1; race.roulette = 0.9;
+        emit(race, 'pickup', { item: race.item });
+      }
+    }
+  }
+  if (race.roulette > 0) race.roulette -= dt;
+  for (const s of track.segments) for (const b of s.boxes) if (b.taken > 0) b.taken -= dt;
+  // Traps.
+  for (const trap of pSeg.traps) {
+    if (trap.life > 0 && overlap(race.playerX, 0.5, trap.offset, 0.45, 1)) {
+      trap.life = 0;
+      if (race.star > 0) emit(race, 'trapSmashed');
+      else if (race.shield > 0) { race.shield = 0; emit(race, 'shieldBlock'); }
+      else { race.speed *= 0.3; race.shake = 0.6; emit(race, 'hit'); race.message = 'THORN TRAP!'; race.messageT = 1.4; }
+    }
+  }
+  // Seeker orb flight.
+  if (race.seeker) {
+    const s = race.seeker; s.t += dt; s.z += MAX_SPEED * 1.25 * dt; s.offset = lerp(s.offset, s.target.offset, dt * 3);
+    if (s.t > 1.1 || raceProgress(s.target, trackLen) - ((s.z % trackLen) + trackLen) % trackLen < SEG_LEN * 2) {
+      if (s.target.shield > 0) s.target.shield = 0; else s.target.spin = 1.6;
+      emit(race, 'seekerHit', { name: s.target.name }); race.seeker = null;
+    }
+  }
+  // --- AI rivals ---
+  const playerProg = raceProgress(player, trackLen);
+  for (const r of race.racers) {
+    if (r.isPlayer) continue;
+    if (r.spin > 0) r.spin -= dt;
+    if (r.shrink > 0) r.shrink -= dt;
+    if (r.frozen > 0) r.frozen -= dt;
+    const rSeg = findSegment(track, ((r.z % trackLen) + trackLen) % trackLen);
+    const gap = raceProgress(r, trackLen) - playerProg;
+    let target = MAX_SPEED * (0.86 + r.skill * 0.1);
+    target *= 1 - Math.min(0.34, Math.abs(rSeg.curve) * 0.045); // brake for corners
+    if (gap > trackLen * 0.25) target *= 0.94;                  // rubber-band: leaders ease off
+    if (gap < -trackLen * 0.25) target *= 1.05;                 // tail-enders push
+    if (r.spin > 0) target *= 0.25;
+    if (r.frozen > 0) target *= 0.45;
+    if (r.shrink > 0) target *= 0.62;
+    r.speed += clamp(target - r.speed, -MAX_SPEED * dt, MAX_SPEED * 0.22 * dt);
+    // Racing line: aim inside the curve, wander a little, avoid the player.
+    r.wobble += dt * 0.7;
+    let want = clamp(-rSeg.curve * 0.09, -0.72, 0.72) + Math.sin(r.wobble) * 0.18;
+    const dz = ((r.z - race.position) % trackLen + trackLen) % trackLen;
+    if (dz < SEG_LEN * 4 && Math.abs(r.offset - race.playerX) < 0.5) want += r.offset < race.playerX ? -0.55 : 0.55;
+    r.offset += clamp(want - r.offset, -dt * 1.4, dt * 1.4);
+    r.offset = clamp(r.offset, -0.92, 0.92);
+    r.dist += r.speed * dt;
+    r.z = ((r.dist % trackLen) + trackLen) % trackLen;
+    const newZ = r.z;
+    r.lap = Math.max(1, Math.floor(r.dist / trackLen) + 1);
+    if (r.dist >= race.laps * trackLen && !r.finished) { r.finished = true; r.finishTime = race.time; }
+    // Rival item use: occasional boosts / traps keep the field lively.
+    r.itemTimer -= dt;
+    if (r.itemTimer <= 0) {
+      r.itemTimer = 9 + Math.random() * 14;
+      const roll = Math.random();
+      if (roll < 0.4) r.speed = Math.min(MAX_SPEED * 1.05, r.speed * 1.18);
+      else if (roll < 0.55 && gap > 0 && gap < trackLen * 0.3) {
+        findSegment(track, newZ).traps.push({ offset: r.offset, life: 25 });
+      } else if (roll < 0.65) r.shield = 10;
+    }
+    if (r.shield > 0) r.shield -= dt;
+    // Collision with player.
+    if (dz < SEG_LEN * 1.1 && overlap(race.playerX, 0.62, r.offset, 0.62, 1) && race.speed > r.speed * 0.7) {
+      if (race.star > 0) { r.spin = 1.8; emit(race, 'starHit', { name: r.name }); }
+      else {
+        const push = race.playerX < r.offset ? -1 : 1;
+        race.playerX += push * dt * 2.2;
+        if (k.weight < 7) race.speed = Math.min(race.speed, r.speed * 1.02 + MAX_SPEED * 0.05);
+        race.shake = Math.max(race.shake, 0.25);
+      }
+    }
+  }
+  if (race.shake > 0) race.shake -= dt;
+  return race;
+}
+export function fmtTime(t) {
+  if (t == null || !isFinite(t)) return '--:--.-';
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
