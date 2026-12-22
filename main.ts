@@ -1,3 +1,11 @@
+// Aurora Apex Kart — a pseudo-3D canvas kart racer built for MAKE.FUN.
+// Scale: 12 racers on track at once, 4 distinct circuits, 9 usable items,
+// and 3 cups that string races into a championship with a podium finish.
+// Core feel: hold a drift through corners to charge a boost, smash item
+// boxes for shells, bananas, mushrooms and more, and climb the standings.
+// This entrypoint program is only the packager: it copies the playable
+// game/ folder plus the screenshots/ captures into the output directory
+// and writes a deterministic dossier.json describing the entry.
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
@@ -20,6 +28,9 @@ import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const entryName = 'Aurora Apex Kart';
+const entryScale = '12 racers, 4 tracks, 9 items, 3 cups';
+console.log(`${entryName} - ${entryScale}: packaging game and screenshots`);
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 mkdirSync(out, { recursive: true });
