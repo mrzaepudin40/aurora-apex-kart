@@ -1,4 +1,5 @@
-// Race engine: pseudo-3D segment track, kart physics, drift, AI rivals, items, laps, positions.
+// Race engine: pseudo-3D segment track, kart physics, drift, AI rivals, items, laps, positions,
+// plus a solo time-trial mode that records your best lap and replays it as a ghost kart.
 import { RACERS, rollItem } from './data.js';
 
 export const SEG_LEN = 200, ROAD_W = 2100, RUMBLE = 3, CAM_H = 1150, CAM_DEPTH = 0.84;
@@ -44,10 +45,11 @@ export function buildTrack(trackDef) {
   segments.forEach((s, i) => {
     if (i % 7 === 0) s.sprites.push({ kind: trackDef.sprite, offset: -(1.6 + rnd() * 2.4), scale: 0.8 + rnd() * 0.7 });
     if (i % 9 === 4) s.sprites.push({ kind: trackDef.sprite, offset: 1.6 + rnd() * 2.6, scale: 0.8 + rnd() * 0.7 });
-    if (i % 53 === 20) s.sprites.push({ kind: 'banner', offset: 0, scale: 1 });
-    if (i % 71 === 35) s.sprites.push({ kind: 'stand', offset: -3.4, scale: 1 });
-    if (i % 97 === 50) s.sprites.push({ kind: 'balloon', offset: 2.8 + rnd() * 2, scale: 1 });
-    if (i % 89 === 60) s.sprites.push({ kind: 'arch', offset: 0, scale: 1 });
+    const clearOfGrid = i > 34 && i < segments.length - 34;
+    if (clearOfGrid && i % 53 === 20) s.sprites.push({ kind: 'banner', offset: 0, scale: 1 });
+    if (clearOfGrid && i % 71 === 35) s.sprites.push({ kind: 'stand', offset: -3.4, scale: 1 });
+    if (clearOfGrid && i % 97 === 50) s.sprites.push({ kind: 'balloon', offset: 2.8 + rnd() * 2, scale: 1 });
+    if (clearOfGrid && i % 89 === 60) s.sprites.push({ kind: 'arch', offset: 0, scale: 1 });
   });
   const boxRows = [0.14, 0.38, 0.62, 0.86];
   for (const f of boxRows) {
@@ -59,22 +61,27 @@ export function buildTrack(trackDef) {
 }
 export const findSegment = (track, z) => track.segments[Math.floor(z / SEG_LEN) % track.segments.length];
 
-export function makeRace(track, kartDef, laps) {
-  const racers = RACERS.map((r, i) => ({
+export function makeRace(track, kartDef, laps, opts = {}) {
+  const mode = opts.mode === 'timetrial' ? 'timetrial' : 'race';
+  const field = mode === 'timetrial' ? RACERS.slice(0, 1) : RACERS;
+  const racers = field.map((r, i) => ({
     ...r, isPlayer: i === 0, grid: i,
     z: 0, dist: i === 0 ? -SEG_LEN * 19.5 : -SEG_LEN * (1 + i * 1.5), offset: (i % 2 === 0 ? -0.45 : 0.45),
-    speed: 0, lap: 1, finished: false, finishTime: 0, spin: 0, shrink: 0, frozen: 0,
+    speed: 0, lap: 1, finished: false, finishTime: 0, spin: 0, shrink: 0, frozen: 0, shield: 0,
     wobble: Math.random() * 6.28, itemTimer: 6 + Math.random() * 10, progress: 0,
+    itemIcon: null, itemPopT: 0, starT: 0, boostFxT: 0,
   }));
   for (const r of racers) r.z = ((r.dist % track.length) + track.length) % track.length;
   return {
-    track, kartDef, laps, racers, player: racers[0],
+    track, kartDef, laps, racers, player: racers[0], mode,
     playerX: racers[0].offset, speed: 0, position: track.length - SEG_LEN * 19.5, lap: 1,
     time: 0, countdown: 3.999, state: 'countdown', message: '', messageT: 0,
     item: null, itemCount: 0, roulette: 0, shield: 0, star: 0, boostT: 0, magnetT: 0,
     drift: 0, driftDir: 0, driftCharge: 0, offroad: false, shake: 0, particles: [],
     bestLap: null, lapStart: 0, lastLap: null, finished: false, finalPos: 0, traps: [],
-    seeker: null, events: [],
+    seeker: null, events: [], projectiles: [],
+    // Time-trial ghost: samples of the current lap, best lap kept for replay.
+    ghost: { samples: [], sampleT: 0, lapStartDist: racers[0].dist, bestSamples: null, bestTime: null, pos: null, delta: null },
   };
 }
 export function raceProgress(r, trackLen) { return r.dist ?? ((r.lap - 1) * trackLen + ((r.z % trackLen) + trackLen) % trackLen); }
@@ -86,6 +93,36 @@ export function standings(race) {
   });
 }
 function emit(race, type, data = {}) { race.events.push({ type, ...data }); }
+
+// Interpolate a recorded best lap at elapsed lap time t -> {d, x} or null.
+export function ghostAt(samples, t) {
+  if (!samples || samples.length < 2 || t < samples[0].t || t > samples.at(-1).t) return null;
+  let lo = 0, hi = samples.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; (samples[mid].t <= t ? lo = mid : hi = mid); }
+  const a = samples[lo], b = samples[hi], f = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  return { d: a.d + (b.d - a.d) * f, x: a.x + (b.x - a.x) * f };
+}
+// One rival fires an item: visible icon pop + a real effect on the field.
+// roll in [0,1) picks the item so tests can drive every branch.
+export function rivalUseItem(race, r, roll = Math.random()) {
+  const trackLen = race.track.length, gap = raceProgress(r, trackLen) - raceProgress(race.player, trackLen);
+  const pop = id => { r.itemIcon = id; r.itemPopT = 1.7; };
+  if (roll < 0.34) { pop('boost'); r.boostFxT = 1.4; r.speed = Math.min(MAX_SPEED * 1.06, r.speed * 1.2 + MAX_SPEED * 0.04); }
+  else if (roll < 0.49) { pop('thorn'); findSegment(race.track, r.z).traps.push({ offset: r.offset, life: 25 }); }
+  else if (roll < 0.64) { pop('shield'); r.shield = 10; }
+  else if (roll < 0.76) { pop('star'); r.starT = 6; r.boostFxT = 2; r.speed = Math.min(MAX_SPEED * 1.08, r.speed * 1.15); }
+  else if (roll < 0.89) {
+    pop('seeker');
+    const ahead = standings(race).filter(o => o !== r && raceProgress(o, trackLen) > raceProgress(r, trackLen))[0];
+    if (ahead) race.projectiles.push({ kind: 'seeker', from: r, target: ahead, t: 0, dist: r.dist + SEG_LEN * 2, offset: r.offset });
+    else { r.boostFxT = 1.2; r.speed = Math.min(MAX_SPEED * 1.05, r.speed * 1.14); }
+  } else {
+    pop('frost');
+    for (const o of race.racers) if (o !== r && !o.isPlayer && raceProgress(o, trackLen) > raceProgress(r, trackLen)) o.frozen = Math.max(o.frozen, 1.8);
+    if (gap < 0 && gap > -trackLen * 0.2) emit(race, 'rivalFrost', { name: r.name });
+  }
+  return r.itemIcon;
+}
 
 export function useItem(race) {
   if (!race.item || race.roulette > 0 || race.state !== 'racing') return false;
@@ -169,8 +206,16 @@ export function updateRace(race, input, dt) {
     const lapTime = race.time - race.lapStart;
     if (race.lap >= 1 && lapTime > 5) {
       race.lastLap = lapTime;
-      if (!race.bestLap || lapTime < race.bestLap) race.bestLap = lapTime;
+      if (!race.bestLap || lapTime < race.bestLap) {
+        race.bestLap = lapTime;
+        if (race.mode === 'timetrial' && race.ghost.samples.length > 20) {
+          race.ghost.bestSamples = race.ghost.samples.slice();
+          race.ghost.bestTime = lapTime;
+          emit(race, 'ghostSaved', { time: lapTime });
+        }
+      }
     }
+    race.ghost.samples = []; race.ghost.sampleT = 0; race.ghost.lapStartDist = player.dist;
     race.lapStart = race.time; race.lap++; player.lap = race.lap;
     if (race.lap > race.laps && !race.finished) {
       race.finished = true; player.finished = true; player.finishTime = race.time;
@@ -186,7 +231,8 @@ export function updateRace(race, input, dt) {
       box.taken = 6;
       if (!race.item) {
         const pos = standings(race).findIndex(r => r.isPlayer) + 1;
-        race.item = rollItem(pos); race.itemCount = race.item === 'triple' ? 3 : 1; race.roulette = 0.9;
+        race.item = race.mode === 'timetrial' ? (Math.random() < 0.4 ? 'triple' : 'boost') : rollItem(pos);
+        race.itemCount = race.item === 'triple' ? 3 : 1; race.roulette = 0.9;
         emit(race, 'pickup', { item: race.item });
       }
     }
@@ -210,6 +256,37 @@ export function updateRace(race, input, dt) {
       emit(race, 'seekerHit', { name: s.target.name }); race.seeker = null;
     }
   }
+  // --- time-trial ghost: record this lap, replay the best lap beside you ---
+  if (race.mode === 'timetrial' && !race.finished) {
+    const g = race.ghost, lapT = race.time - race.lapStart;
+    g.sampleT -= dt;
+    if (g.sampleT <= 0) {
+      g.sampleT = 0.1;
+      g.samples.push({ t: lapT, d: player.dist - g.lapStartDist, x: race.playerX });
+    }
+    const at = ghostAt(g.bestSamples, lapT);
+    if (at) {
+      const gDist = g.lapStartDist + at.d;
+      g.pos = { dist: gDist, z: ((gDist % trackLen) + trackLen) % trackLen, offset: at.x };
+      g.delta = (player.dist - gDist) / Math.max(MAX_SPEED * 0.35, race.speed);
+    } else { g.pos = null; g.delta = null; }
+  }
+  // --- rival projectiles (seeker orbs) in flight ---
+  for (const pr of race.projectiles) {
+    pr.t += dt; pr.dist += MAX_SPEED * 1.3 * dt;
+    pr.offset = lerp(pr.offset, pr.target.offset, dt * 3.5);
+    const dz = raceProgress(pr.target, trackLen) - pr.dist;
+    if (pr.t > 2.4 || dz < SEG_LEN * 1.2) {
+      pr.done = true;
+      if (pr.target.isPlayer) {
+        if (race.star > 0) emit(race, 'trapSmashed');
+        else if (race.shield > 0) { race.shield = 0; emit(race, 'shieldBlock'); }
+        else { race.speed *= 0.38; race.shake = 0.6; race.message = 'SEEKER HIT!'; race.messageT = 1.4; emit(race, 'hit'); }
+      } else if (pr.target.shield > 0) pr.target.shield = 0;
+      else { pr.target.spin = 1.6; emit(race, 'seekerHit', { name: pr.target.name }); }
+    }
+  }
+  race.projectiles = race.projectiles.filter(pr => !pr.done);
   // --- AI rivals ---
   const playerProg = raceProgress(player, trackLen);
   for (const r of race.racers) {
@@ -217,6 +294,9 @@ export function updateRace(race, input, dt) {
     if (r.spin > 0) r.spin -= dt;
     if (r.shrink > 0) r.shrink -= dt;
     if (r.frozen > 0) r.frozen -= dt;
+    if (r.itemPopT > 0) r.itemPopT -= dt;
+    if (r.starT > 0) r.starT -= dt;
+    if (r.boostFxT > 0) r.boostFxT -= dt;
     const rSeg = findSegment(track, ((r.z % trackLen) + trackLen) % trackLen);
     const gap = raceProgress(r, trackLen) - playerProg;
     let target = MAX_SPEED * (0.86 + r.skill * 0.1);
@@ -226,6 +306,8 @@ export function updateRace(race, input, dt) {
     if (r.spin > 0) target *= 0.25;
     if (r.frozen > 0) target *= 0.45;
     if (r.shrink > 0) target *= 0.62;
+    if (r.starT > 0) target *= 1.1;
+    if (r.boostFxT > 0) target *= 1.07;
     r.speed += clamp(target - r.speed, -MAX_SPEED * dt, MAX_SPEED * 0.22 * dt);
     // Racing line: aim inside the curve, wander a little, avoid the player.
     r.wobble += dt * 0.7;
@@ -242,17 +324,14 @@ export function updateRace(race, input, dt) {
     // Rival item use: occasional boosts / traps keep the field lively.
     r.itemTimer -= dt;
     if (r.itemTimer <= 0) {
-      r.itemTimer = 9 + Math.random() * 14;
-      const roll = Math.random();
-      if (roll < 0.4) r.speed = Math.min(MAX_SPEED * 1.05, r.speed * 1.18);
-      else if (roll < 0.55 && gap > 0 && gap < trackLen * 0.3) {
-        findSegment(track, newZ).traps.push({ offset: r.offset, life: 25 });
-      } else if (roll < 0.65) r.shield = 10;
+      r.itemTimer = 8 + Math.random() * 12;
+      rivalUseItem(race, r);
     }
     if (r.shield > 0) r.shield -= dt;
     // Collision with player.
     if (dz < SEG_LEN * 1.1 && overlap(race.playerX, 0.62, r.offset, 0.62, 1) && race.speed > r.speed * 0.7) {
       if (race.star > 0) { r.spin = 1.8; emit(race, 'starHit', { name: r.name }); }
+      else if (r.starT > 0) { race.playerX += (race.playerX < r.offset ? -1 : 1) * dt * 3; race.speed *= 0.92; race.shake = Math.max(race.shake, 0.3); }
       else {
         const push = race.playerX < r.offset ? -1 : 1;
         race.playerX += push * dt * 2.2;

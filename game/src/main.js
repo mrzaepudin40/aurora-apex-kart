@@ -1,7 +1,7 @@
-// AURORA APEX KART — game shell: menus, garage, cups, input (keyboard + mouse), race loop.
+// AURORA APEX KART — game shell: menus, garage, cups, time trial, input (keyboard + mouse), race loop.
 import { TRACKS, CUPS, KARTS, ITEMS, itemById } from './data.js';
 import { buildTrack, makeRace, updateRace, useItem, standings, fmtTime, SEG_LEN, MAX_SPEED } from './engine.js';
-import { renderRace, drawSky, drawKart, W, H } from './render.js';
+import { renderRace, drawSky, drawKart, drawWeather, W, H } from './render.js';
 import { KartAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -13,8 +13,9 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
 
 const S = {
-  screen: 'title', kart: KARTS[0], cup: CUPS[2], cupIndex: 0, cupPoints: {},
+  screen: 'title', kart: KARTS[0], cup: CUPS[3], cupIndex: 0, cupPoints: {},
   track: null, race: null, paused: false, skyOffset: 0, time: 0, steerVisual: 0,
+  mode: 'race', ttTrack: TRACKS[4],
   keys: {}, mouseSteer: 0, mouseDown: false, lastCount: 9, resultsShown: false,
 };
 let toastTimer = null;
@@ -31,18 +32,20 @@ function showTitle() {
   S.screen = 'title'; S.race = null;
   el(`<div class="panel">
     <h1 class="title">AURORA APEX KART</h1>
-    <div class="scale-banner">12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS · 6 KARTS</div>
-    <p class="tagline">Drift through sunset coasts, neon canyons, sakura switchbacks and a volcanic caldera.
-    Grab item boxes, charge drift boosts, and cross the finish <b>first</b> against 11 rivals.</p>
+    <div class="scale-banner">12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · 6 KARTS</div>
+    <p class="tagline">Drift sunset coasts, neon canyons, sakura switchbacks, a volcanic caldera, a snow-squall
+    glacier and rain-slick harbour docks. Beat 11 rivals — or chase your own <b>ghost</b> in Time Trial.</p>
     <div class="btnrow">
       <button class="big" id="b-race">🏁 GRAND PRIX</button>
+      <button class="big" id="b-tt" style="background:linear-gradient(180deg,#7df9ff,#35a8f0);box-shadow:0 7px 0 #1d6ea8,0 14px 28px rgba(0,0,0,.4)">⏱ TIME TRIAL</button>
       <button id="b-garage">🛠 Garage</button>
       <button id="b-tracks">🗺 Tracks &amp; Cups</button>
       <button id="b-how">❓ How to Play</button>
     </div>
-    <p class="small">Your kart: <b>${esc(S.kart.name)}</b> · Cup: <b>${esc(S.cup.name)}</b> · ↑/W drive · ←→ steer · SHIFT drift · SPACE item · M mute</p>
+    <p class="small">Your kart: <b>${esc(S.kart.name)}</b> · Cup: <b>${esc(S.cup.name)}</b> · ↑/W drive · ←→ steer · SHIFT drift · SPACE item · T time trial · M mute</p>
   </div>`);
   document.getElementById('b-race').onclick = () => { audio.ensure(); audio.click(); startCup(); };
+  document.getElementById('b-tt').onclick = () => { audio.ensure(); audio.click(); showTimeTrial(); };
   document.getElementById('b-garage').onclick = () => { audio.ensure(); audio.click(); showGarage(); };
   document.getElementById('b-tracks').onclick = () => { audio.ensure(); audio.click(); showTracks(); };
   document.getElementById('b-how').onclick = () => { audio.ensure(); audio.click(); showHow(); };
@@ -76,11 +79,11 @@ function showTracks() {
   el(`<div class="panel" style="width:1120px">
     <h2 class="head">🗺 Tracks &amp; Cups</h2>
     <p class="sub">Pick a cup — points carry across its tracks (15/12/10/8/6/5/4/3/2/1…).</p>
-    <div class="cards four">${TRACKS.map(t => `
+    <div class="cards">${TRACKS.map(t => `
       <div class="card"><div class="swatch" style="background:linear-gradient(180deg, ${t.sky[1]}, ${t.sky[3]})"></div>
-      <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><p><b>${t.laps} laps</b> · ${t.difficulty} · ${esc(t.cup)}</p></div>`).join('')}
+      <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><p><b>${t.laps} laps</b> · ${t.difficulty} · ${esc(t.weatherLabel)} · ${esc(t.cup)}</p></div>`).join('')}
     </div>
-    <div class="cards">${CUPS.map((c, i) => `
+    <div class="cards four">${CUPS.map((c, i) => `
       <div class="card ${c.name === S.cup.name ? 'sel' : ''}" data-cup="${i}">
       <h3>🏆 ${esc(c.name)}</h3><p>${esc(c.blurb)}</p><p><b>${c.tracks.length} races</b></p></div>`).join('')}
     </div>
@@ -91,11 +94,34 @@ function showTracks() {
   document.getElementById('b-go').onclick = () => { audio.click(); startCup(); };
   document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
 }
+function showTimeTrial() {
+  S.screen = 'timetrial';
+  el(`<div class="panel" style="width:1120px">
+    <h2 class="head">⏱ Time Trial — Chase Your Ghost</h2>
+    <p class="sub">Solo against the clock over 3 laps. Your best lap is recorded and replayed as a
+    translucent <b>ghost kart</b> — the HUD shows your live delta. Item boxes hold boosts only.</p>
+    <div class="cards">${TRACKS.map(t => `
+      <div class="card ${t.id === S.ttTrack.id ? 'sel' : ''}" data-tt="${t.id}">
+      <div class="swatch" style="background:linear-gradient(180deg, ${t.sky[1]}, ${t.sky[3]})"></div>
+      <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p>
+      <p><b>${t.laps} laps</b> · ${t.difficulty} · ${esc(t.weatherLabel)}</p></div>`).join('')}
+    </div>
+    <div class="btnrow"><button class="big" id="b-go">⏱ Start — ${esc(S.ttTrack.name)}</button>
+    <button class="ghost" id="b-back">← Title</button></div>
+  </div>`);
+  overlay.querySelectorAll('[data-tt]').forEach(c => c.onclick = () => {
+    S.ttTrack = TRACKS.find(t => t.id === c.dataset.tt); audio.click(); showTimeTrial();
+  });
+  document.getElementById('b-go').onclick = () => { audio.click(); startTimeTrial(); };
+  document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
+}
 function showHow() {
   S.screen = 'how';
   el(`<div class="panel" style="width:860px">
     <h2 class="head">❓ How to Play</h2>
-    <p class="sub">Finish first over 3 laps. Item boxes hold 9 original items — leaders get defence, tail-enders get fireworks.</p>
+    <p class="sub">Finish first over 3 laps against 11 rivals, or pick <b>⏱ Time Trial</b> to race solo against
+    the clock and your own best-lap ghost. Item boxes hold 9 original items — leaders get defence, tail-enders get fireworks,
+    and rivals fire theirs back: watch for the icon pop above their kart.</p>
     <div class="keys">
       <span><kbd>↑</kbd> <kbd>W</kbd></span><span>Accelerate (hold at countdown for a launch)</span>
       <span><kbd>←</kbd><kbd>→</kbd> <kbd>A</kbd><kbd>D</kbd> / mouse</span><span>Steer — move the mouse to lean, hold click to drive</span>
@@ -112,20 +138,47 @@ function showHow() {
 }
 
 // ---------- race flow ----------
-function startCup() { S.cupIndex = 0; S.cupPoints = {}; startRace(); }
+function startCup() { S.mode = 'race'; S.cupIndex = 0; S.cupPoints = {}; startRace(); }
+function startTimeTrial() { S.mode = 'timetrial'; startRace(); }
 function startRace() {
-  const trackDef = TRACKS.find(t => t.id === S.cup.tracks[S.cupIndex]);
+  const trackDef = S.mode === 'timetrial' ? S.ttTrack : TRACKS.find(t => t.id === S.cup.tracks[S.cupIndex]);
   S.track = buildTrack(trackDef);
-  S.race = makeRace(S.track, S.kart, trackDef.laps);
+  S.race = makeRace(S.track, S.kart, trackDef.laps, { mode: S.mode });
   S.screen = 'race'; S.paused = false; S.resultsShown = false; S.lastCount = 9;
   clearOverlay();
   audio.ensure(); audio.startMusic();
-  toast(`🏁 ${S.cup.name} — Race ${S.cupIndex + 1}/${S.cup.tracks.length}: ${trackDef.name} · ${trackDef.laps} laps`, 3400);
+  toast(S.mode === 'timetrial'
+    ? `⏱ Time Trial — ${trackDef.name} · ${trackDef.weatherLabel} · set a lap, then chase your ghost!`
+    : `🏁 ${S.cup.name} — Race ${S.cupIndex + 1}/${S.cup.tracks.length}: ${trackDef.name} · ${trackDef.laps} laps`, 3400);
 }
 const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1, 0, 0];
 function showResults() {
   S.resultsShown = true;
-  const race = S.race, board = standings(race);
+  const race = S.race;
+  if (race.mode === 'timetrial') {
+    el(`<div class="panel" style="width:820px">
+      <h2 class="head">⏱ Time Trial Complete!</h2>
+      <p class="sub">${esc(race.track.trackDef.name)} · ${esc(race.track.trackDef.weatherLabel)} · ${esc(S.kart.name)}</p>
+      <div class="podium"><div class="step p1">👑<br>BEST LAP<br>${fmtTime(race.bestLap)}</div></div>
+      <table class="results">
+        <tr><td>Total time</td><td><b>${fmtTime(race.time)}</b></td></tr>
+        <tr><td>Best lap 👻</td><td><b>${fmtTime(race.bestLap)}</b></td></tr>
+        <tr><td>Last lap</td><td>${fmtTime(race.lastLap)}</td></tr>
+      </table>
+      <p class="tagline">Your ghost now holds ${fmtTime(race.ghost.bestTime)} — run it again and beat yourself.</p>
+      <div class="btnrow">
+        <button class="big" id="b-retry">↻ Chase the ghost again</button>
+        <button id="b-tt">⏱ Other track</button>
+        <button class="ghost" id="b-title">Title</button>
+      </div>
+    </div>`);
+    audio.fanfare(); audio.stopMusic();
+    document.getElementById('b-retry').onclick = () => { audio.click(); startTimeTrial(); };
+    document.getElementById('b-tt').onclick = () => { audio.click(); showTimeTrial(); };
+    document.getElementById('b-title').onclick = () => { audio.click(); showTitle(); };
+    return;
+  }
+  const board = standings(race);
   board.forEach((r, i) => { S.cupPoints[r.name] = (S.cupPoints[r.name] || 0) + (POINTS[i] || 0); });
   const pos = race.finalPos;
   const cupBoard = Object.entries(S.cupPoints).sort((a, b) => b[1] - a[1]);
@@ -181,7 +234,8 @@ addEventListener('keydown', e => {
     if (e.code === 'Space' || e.code === 'KeyE') fireItem();
     if (e.code === 'KeyP' || e.code === 'Escape') { S.paused = !S.paused; S.paused ? showPause() : clearOverlay(); }
     if (e.code === 'KeyR' && !S.resultsShown) startRace();
-  } else if (e.code === 'Enter' || e.code === 'Space') {
+  } else if (e.code === 'KeyT' && S.screen === 'title') { audio.click(); showTimeTrial(); }
+  else if (e.code === 'Enter' || e.code === 'Space') {
     const b = overlay.querySelector('button.big'); if (b) b.click();
   }
 });
@@ -223,6 +277,8 @@ function handleEvents(race) {
     else if (ev.type === 'hit' || ev.type === 'shieldBlock') audio.hit();
     else if (ev.type === 'seekerHit') toast(`◎ Seeker Orb spun ${ev.name}!`);
     else if (ev.type === 'starHit') toast(`★ You launched ${ev.name}!`);
+    else if (ev.type === 'ghostSaved') toast(`👻 New best lap ${fmtTime(ev.time)} — ghost updated!`);
+    else if (ev.type === 'rivalFrost') toast(`❄ ${ev.name} fired a Frost Wave!`);
     else if (ev.type === 'lap') audio.lap(false);
     else if (ev.type === 'finalLap') { audio.lap(true); toast('🏁 FINAL LAP!'); }
     else if (ev.type === 'finish') { audio.fanfare(); setTimeout(() => { if (S.race === race && !S.resultsShown) showResults(); }, 1600); }
@@ -231,9 +287,12 @@ function handleEvents(race) {
 
 // ---------- screenshot staging (real game state, deterministic) ----------
 function stageShot(name) {
-  const trackDef = TRACKS[0];
+  // Each shot stages a different track so weather + landmark read at a glance.
+  const trackDef = name === 'grid' ? TRACKS[5] : name === 'ghost' ? TRACKS[2]
+    : name === 'finish' ? TRACKS[3] : TRACKS[4]; // cover = glacier snow
   S.track = buildTrack(trackDef);
-  S.race = makeRace(S.track, KARTS[0], 3);
+  S.mode = name === 'ghost' ? 'timetrial' : 'race';
+  S.race = makeRace(S.track, KARTS[0], 3, { mode: S.mode });
   const race = S.race, L = S.track.length;
   const place = (r, dist, offset, speedRatio = 0.9) => {
     r.dist = dist; r.z = ((dist % L) + L) % L; r.offset = offset;
@@ -243,58 +302,70 @@ function stageShot(name) {
   if (name === 'grid') {
     race.state = 'countdown'; race.countdown = 2.6;
     race.message = ''; race.time = 0;
-    // full 12-kart grid ahead of the player, finish arch in view
+    // full 12-kart grid ahead of the player on the rain-slick harbour docks
     race.racers.forEach((r, i) => {
       if (r.isPlayer) { place(r, -SEG_LEN * 19.5, -0.45, 0); }
       else place(r, -SEG_LEN * (1 + i * 1.5), [-0.62, 0.55, -0.25, 0.7, -0.7, 0.2][i % 6], 0);
     });
     race.position = ((race.player.dist % L) + L) % L; race.playerX = -0.45; race.speed = 0; race.lap = 1;
-  } else if (name === 'items') {
-    race.state = 'racing'; race.time = 74.3; race.lap = 2; race.player.lap = 2;
-    const boxSeg = Math.floor(S.track.segments.length * 0.38);
-    const base = L + boxSeg * SEG_LEN - SEG_LEN * 16;
-    place(race.player, base, 0.1); race.position = ((base % L) + L) % L;
-    race.playerX = 0.1; race.speed = MAX_SPEED * 0.92;
-    race.item = 'star'; race.itemCount = 1; race.roulette = 0;
-    race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * (i === 0 ? 15 : i === 2 ? 26 : -7 * i), [-0.55, 0.5, -0.2, 0.65][i % 4]));
-    race.message = 'ITEM BOXES AHEAD!'; race.messageT = 3;
+  } else if (name === 'ghost') {
+    // Time trial on Sakura Summit: petal fall, pagoda, translucent ghost kart ahead.
+    race.state = 'racing'; race.time = 128.6; race.lap = 3; race.player.lap = 3;
+    race.bestLap = 51.4; race.lastLap = 52.1; race.lapStart = race.time - 24.8;
+    const base = 2 * L + Math.floor(S.track.segments.length * 0.62) * SEG_LEN - SEG_LEN * 15;
+    place(race.player, base, -0.25); race.position = ((base % L) + L) % L;
+    race.playerX = -0.25; race.speed = MAX_SPEED * 0.99; race.boostT = 0.8;
+    race.item = 'boost'; race.itemCount = 1;
+    const gDist = base + SEG_LEN * 7;
+    race.ghost.bestTime = 51.4;
+    race.ghost.bestSamples = [{ t: 0, d: 0, x: 0 }, { t: 60, d: L, x: 0 }];
+    race.ghost.pos = { dist: gDist, z: ((gDist % L) + L) % L, offset: 0.22 };
+    race.ghost.delta = -0.42;
+    race.message = 'CHASE YOUR GHOST!'; race.messageT = 3;
   } else if (name === 'finish') {
     race.state = 'racing'; race.time = 168.4; race.lap = 3; race.player.lap = 3;
     race.bestLap = 54.2;
-    const base = 2 * L - SEG_LEN * 10;
+    const base = 2 * L - SEG_LEN * 3;
     place(race.player, base, 0); race.position = ((base % L) + L) % L;
     race.playerX = 0; race.speed = MAX_SPEED * 1.02; race.boostT = 1.4;
-    race.racers.slice(1).forEach((r, i) => place(r, base - SEG_LEN * (7 + i * 6), [-0.6, 0.55, -0.25, 0.3][i % 4]));
+    race.racers.slice(1).forEach((r, i) => place(r, base - SEG_LEN * (4 + i * 6), [-0.68, 0.55, -0.25, 0.3][i % 4]));
     race.message = 'FINISH — YOU FIRST!'; race.messageT = 3;
-  } else { // cover: mid-drift action, rivals alongside, item row ahead
+  } else { // cover: glacier snow drift, rivals firing items, item row ahead
     race.state = 'racing'; race.time = 96.7; race.lap = 2; race.player.lap = 2;
     race.bestLap = 55.8;
     const boxSeg = Math.floor(S.track.segments.length * 0.62);
-    const base = L + boxSeg * SEG_LEN - SEG_LEN * 30;
+    const base = L + boxSeg * SEG_LEN - SEG_LEN * 15;
     place(race.player, base, -0.25); race.position = ((base % L) + L) % L;
     race.playerX = -0.25; race.speed = MAX_SPEED * 0.97;
     race.drift = 1; race.driftDir = 1; race.driftCharge = 1.9; race.boostT = 0.9;
     race.item = 'triple'; race.itemCount = 3;
-    const spots = [[10, 0.55], [19, -0.6], [-8, 0.65], [-16, -0.7], [-24, 0.25], [-32, 0.3], [-42, -0.4], [-54, -0.5], [-68, 0.55], [-84, 0.6], [-102, -0.3]];
+    const spots = [[7, 0.22], [13, -0.4], [-6, 0.5], [-13, -0.6], [-20, 0.3], [-28, 0.35], [-38, -0.45], [-50, -0.55], [-64, 0.55], [-80, 0.6], [-98, -0.3]];
     race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * spots[i][0], spots[i][1]));
+    // Rival item theatre: star + shield + boost flames + icon pops + a seeker orb.
+    const [nova, kaito, mira, dario] = race.racers.slice(1);
+    nova.starT = 5; nova.itemIcon = 'star'; nova.itemPopT = 1.6;
+    kaito.shield = 9; kaito.itemIcon = 'shield'; kaito.itemPopT = 1.5;
+    mira.boostFxT = 1.3; mira.itemIcon = 'boost'; mira.itemPopT = 1.45;
+    dario.itemIcon = 'seeker'; dario.itemPopT = 1.55;
+    race.projectiles.push({ kind: 'seeker', from: dario, target: nova, t: 0.4, dist: base + SEG_LEN * 3, offset: 0.25 });
     race.message = ''; race.messageT = 0;
   }
-  S.skyOffset = 900; S.time = 12.5; S.steerVisual = name === 'cover' ? 0.7 : 0;
+  S.skyOffset = name === 'ghost' ? 250 : name === 'grid' ? 350 : 900; S.time = 12.5; S.steerVisual = name === 'cover' ? 0.7 : 0;
   renderRace(ctx, race, S);
   if (name === 'finish') drawConfetti();
   if (name === 'cover') drawCoverTitle();
 }
 function drawCoverTitle() {
   ctx.save(); ctx.textAlign = 'center';
-  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.font = '900 50px system-ui, sans-serif';
   ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(10,14,32,0.75)';
   ctx.strokeText('AURORA APEX KART', W / 2, 168);
   const g = ctx.createLinearGradient(W / 2 - 340, 0, W / 2 + 340, 0);
   g.addColorStop(0, '#35f0d0'); g.addColorStop(0.5, '#ff8fb5'); g.addColorStop(1, '#ffd97a');
   ctx.fillStyle = g; ctx.fillText('AURORA APEX KART', W / 2, 168);
-  ctx.font = '900 27px system-ui, sans-serif';
-  ctx.strokeText('12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS', W / 2, 206);
-  ctx.fillStyle = '#ffffff'; ctx.fillText('12 RACERS · 4 TRACKS · 9 ITEMS · 3 CUPS', W / 2, 206);
+  ctx.font = '900 24px system-ui, sans-serif';
+  ctx.strokeText('12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · GHOST TIME TRIAL', W / 2, 206);
+  ctx.fillStyle = '#ffffff'; ctx.fillText('12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · GHOST TIME TRIAL', W / 2, 206);
   ctx.restore();
 }
 function drawConfetti() {
@@ -339,6 +410,7 @@ function frame(now) {
     drawKart(ctx, W * 0.5, H - 34 + Math.sin(S.time * 3) * 4, 1.5, S.kart.color, S.kart.trim, { number: 1, boost: true });
     drawKart(ctx, W * 0.24, H - 120, 0.95, '#35c8f0', '#ffffff', { number: 2, name: 'Nova' });
     drawKart(ctx, W * 0.76, H - 120, 0.95, '#7ee85a', '#123d1a', { number: 3, name: 'Kaito' });
+    drawWeather(ctx, TRACKS[0], S.time, 0.4);
   }
 }
 if (SHOT) stageShot(SHOT); else showTitle();

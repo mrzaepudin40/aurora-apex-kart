@@ -1,4 +1,5 @@
-// Canvas renderer: gradient sky, aurora, parallax mountains, pseudo-3D road, karts, HUD.
+// Canvas renderer: gradient sky, aurora, landmark silhouettes, per-track weather,
+// parallax mountains, pseudo-3D road, karts, rival item effects, ghost kart, HUD.
 import { SEG_LEN, ROAD_W, CAM_H, CAM_DEPTH, MAX_SPEED, clamp, lerp, findSegment, standings, fmtTime } from './engine.js';
 import { itemById } from './data.js';
 
@@ -78,6 +79,154 @@ export function drawSky(ctx, track, skyOffset, time) {
   }
   ridge(ctx, H * 0.56, 190, track.far, skyOffset * 0.35, 2.1);
   ridge(ctx, H * 0.60, 120, track.mid, skyOffset * 0.8, 5.7);
+  drawLandmark(ctx, track, skyOffset, time);
+}
+
+// One unmistakable horizon silhouette per track, parallax-shifted by skyOffset.
+function drawLandmark(ctx, track, skyOffset, time) {
+  const base = H * 0.605, shift = -((skyOffset * 0.12) % 160);
+  ctx.save();
+  if (track.landmark === 'lighthouse') {
+    const x = W * 0.13 + shift;
+    ctx.fillStyle = 'rgba(20,26,48,0.92)';
+    ctx.beginPath(); ctx.moveTo(x - 90, base); ctx.lineTo(x - 30, base - 46); ctx.lineTo(x + 70, base - 30); ctx.lineTo(x + 110, base); ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = i % 2 ? '#ff5d73' : '#fff3e2'; const wdt = 44 - i * 4; ctx.fillRect(x - wdt / 2, base - 52 - i * 38, wdt, 38); }
+    ctx.fillStyle = '#20263a'; ctx.fillRect(x - 24, base - 268, 48, 26);
+    ctx.fillStyle = '#ffd97a'; ctx.beginPath(); ctx.arc(x, base - 255, 11, 0, 7); ctx.fill();
+    const beam = ctx.createLinearGradient(x, base - 255, x + 420, base - 330);
+    beam.addColorStop(0, 'rgba(255,217,122,0.5)'); beam.addColorStop(1, 'rgba(255,217,122,0)');
+    ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(x, base - 255);
+    ctx.lineTo(x + 430, base - 350 + Math.sin(time * 0.7) * 26); ctx.lineTo(x + 430, base - 250 + Math.sin(time * 0.7) * 26); ctx.closePath(); ctx.fill();
+  } else if (track.landmark === 'mesa') {
+    ctx.fillStyle = 'rgba(58,22,54,0.95)';
+    for (const [x, wdt, hgt] of [[W * 0.08, 300, 150], [W * 0.86, 360, 190], [W * 0.62, 190, 104]]) {
+      const xx = x + shift * 0.6;
+      ctx.beginPath(); ctx.moveTo(xx - wdt / 2, base); ctx.lineTo(xx - wdt * 0.34, base - hgt);
+      ctx.lineTo(xx + wdt * 0.34, base - hgt); ctx.lineTo(xx + wdt / 2, base); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,77,216,0.85)'; ctx.fillRect(xx - wdt * 0.34, base - hgt, wdt * 0.68, 6);
+      ctx.fillStyle = 'rgba(58,22,54,0.95)';
+    }
+    ctx.strokeStyle = 'rgba(125,249,255,0.9)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(W * 0.5 + shift * 0.4, base, 120, Math.PI, 0); ctx.stroke();
+  } else if (track.landmark === 'pagoda') {
+    const x = W * 0.82 + shift;
+    ctx.fillStyle = 'rgba(38,44,82,0.94)';
+    ctx.beginPath(); ctx.moveTo(x - 130, base); ctx.lineTo(x, base - 70); ctx.lineTo(x + 130, base); ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      const wdt = 150 - i * 26, y = base - 66 - i * 52;
+      ctx.fillStyle = '#3a2a4d'; ctx.fillRect(x - wdt * 0.32, y - 34, wdt * 0.64, 36);
+      ctx.fillStyle = '#ff6fa5'; ctx.beginPath();
+      ctx.moveTo(x - wdt / 2, y - 30); ctx.quadraticCurveTo(x, y - 66, x + wdt / 2, y - 30);
+      ctx.quadraticCurveTo(x, y - 44, x - wdt / 2, y - 30); ctx.fill();
+      ctx.fillStyle = '#ffe9a8'; ctx.fillRect(x - 9, y - 26, 18, 20);
+    }
+    ctx.strokeStyle = '#ffd97a'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, base - 282); ctx.lineTo(x, base - 318); ctx.stroke();
+    ctx.fillStyle = '#ffd97a'; ctx.beginPath(); ctx.arc(x, base - 324, 7, 0, 7); ctx.fill();
+  } else if (track.landmark === 'caldera') {
+    const x = W * 0.4 + shift * 0.5;
+    ctx.fillStyle = 'rgba(110,42,60,0.97)';
+    ctx.beginPath(); ctx.moveTo(x - 260, base); ctx.lineTo(x - 62, base - 238); ctx.lineTo(x + 62, base - 238);
+    ctx.lineTo(x + 260, base); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff7a3c'; ctx.beginPath(); ctx.ellipse(x, base - 238, 62, 13, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd97a'; ctx.beginPath(); ctx.ellipse(x, base - 240, 34, 7, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,122,60,0.95)'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x + 18, base - 232);
+    ctx.quadraticCurveTo(x + 66, base - 150, x + 44, base - 60); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 30, base - 230);
+    ctx.quadraticCurveTo(x - 84, base - 140, x - 58, base - 40); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,180,120,0.35)';
+    for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(x + Math.sin(time + i * 2) * 26, base - 268 - i * 26 - (time * 14 + i * 17) % 30, 20 + i * 7, 0, 7); ctx.fill(); }
+  } else if (track.landmark === 'icefall') {
+    const x = W * 0.84 + shift * 0.5;
+    ctx.fillStyle = 'rgba(190,230,245,0.92)';
+    ctx.beginPath(); ctx.moveTo(x - 280, base); ctx.lineTo(x - 190, base - 150); ctx.lineTo(x - 120, base - 96);
+    ctx.lineTo(x - 40, base - 230); ctx.lineTo(x + 40, base - 120); ctx.lineTo(x + 120, base - 196);
+    ctx.lineTo(x + 210, base - 84); ctx.lineTo(x + 280, base); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(125,249,255,0.55)';
+    ctx.beginPath(); ctx.moveTo(x - 40, base - 230); ctx.lineTo(x + 6, base - 120); ctx.lineTo(x - 18, base); ctx.lineTo(x - 74, base); ctx.closePath(); ctx.fill();
+    const fall = ctx.createLinearGradient(0, base - 190, 0, base);
+    fall.addColorStop(0, 'rgba(255,255,255,0.95)'); fall.addColorStop(1, 'rgba(125,249,255,0.25)');
+    ctx.fillStyle = fall; ctx.fillRect(x + 96, base - 188, 20, 188);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.ellipse(x + 106, base - 4, 58, 11, 0, 0, 7); ctx.fill();
+  } else if (track.landmark === 'harbor') {
+    ctx.fillStyle = 'rgba(14,24,42,0.95)';
+    // container ship
+    const sx = W * 0.2 + shift * 0.4;
+    ctx.beginPath(); ctx.moveTo(sx - 190, base - 26); ctx.lineTo(sx + 220, base - 26); ctx.lineTo(sx + 168, base); ctx.lineTo(sx - 130, base); ctx.closePath(); ctx.fill();
+    const cols = ['#ff5d73', '#35c8f0', '#ffb35c', '#7ee85a', '#8e7bff'];
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = cols[(i + r * 2) % cols.length];
+      ctx.fillRect(sx - 150 + i * 58, base - 58 - r * 30, 52, 26);
+    }
+    ctx.fillStyle = '#e8eefc'; ctx.fillRect(sx + 176, base - 118, 34, 92);
+    ctx.fillStyle = '#ffd97a'; for (let i = 0; i < 4; i++) ctx.fillRect(sx + 184, base - 106 + i * 20, 18, 9);
+    // dock cranes
+    ctx.strokeStyle = 'rgba(255,217,122,0.95)'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+    for (const cx of [W * 0.7 + shift * 0.5, W * 0.88 + shift * 0.5]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 34, base); ctx.lineTo(cx - 20, base - 196);
+      ctx.moveTo(cx + 34, base); ctx.lineTo(cx + 20, base - 196);
+      ctx.moveTo(cx - 27, base - 98); ctx.lineTo(cx + 27, base - 98);
+      ctx.moveTo(cx + 20, base - 196); ctx.lineTo(cx - 168, base - 196);
+      ctx.moveTo(cx - 20, base - 196); ctx.lineTo(cx + 58, base - 196);
+      ctx.stroke();
+      ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(cx - 128, base - 196); ctx.lineTo(cx - 128, base - 122); ctx.stroke();
+      ctx.fillStyle = '#ff5d73'; ctx.fillRect(cx - 156, base - 122, 56, 30);
+      ctx.fillStyle = 'rgba(255,217,122,0.95)'; ctx.beginPath(); ctx.arc(cx, base - 210, 8, 0, 7); ctx.fill();
+      ctx.lineWidth = 8;
+    }
+  }
+  ctx.restore();
+}
+// Per-track weather over the whole frame (deterministic: stable screenshots).
+export function drawWeather(ctx, track, time, speedPct = 0) {
+  const kind = track.weather; if (!kind) return;
+  ctx.save();
+  if (kind === 'snow' || kind === 'petals') {
+    for (let i = 0; i < 130; i++) {
+      const fall = kind === 'snow' ? 62 : 44;
+      const x = ((i * 173 + time * (26 + speedPct * 130) + Math.sin(time * 1.7 + i) * 30) % (W + 60) + W + 60) % (W + 60) - 30;
+      const y = ((i * 97 + time * fall * (0.6 + (i % 5) * 0.16)) % (H + 30) + H + 30) % (H + 30) - 15;
+      if (kind === 'snow') {
+        ctx.fillStyle = `rgba(255,255,255,${0.45 + (i % 4) * 0.14})`;
+        ctx.beginPath(); ctx.arc(x, y, 1.6 + (i % 4), 0, 7); ctx.fill();
+      } else {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(time * 2 + i);
+        ctx.fillStyle = i % 3 ? 'rgba(255,160,200,0.85)' : 'rgba(255,205,226,0.9)';
+        ctx.beginPath(); ctx.ellipse(0, 0, 7, 4, 0, 0, 7); ctx.fill(); ctx.restore();
+      }
+    }
+  } else if (kind === 'rain') {
+    ctx.strokeStyle = 'rgba(180,220,255,0.5)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 150; i++) {
+      const x = ((i * 149 - time * 260) % (W + 120) + W + 120) % (W + 120) - 60;
+      const y = ((i * 89 + time * 880) % (H + 60) + H + 60) % (H + 60) - 30;
+      ctx.moveTo(x, y); ctx.lineTo(x - 7 - speedPct * 9, y + 26);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(160,200,240,0.10)'; ctx.fillRect(0, H * 0.62, W, H * 0.38);
+  } else if (kind === 'embers' || kind === 'dust') {
+    for (let i = 0; i < 110; i++) {
+      const rise = kind === 'embers' ? -1 : 0.25;
+      const x = ((i * 191 + time * (90 + speedPct * 220)) % (W + 60) + W + 60) % (W + 60) - 30;
+      const y = ((i * 113 + time * 70 * rise + Math.sin(time * 3 + i) * 16) % (H + 30) + H + 30) % (H + 30) - 15;
+      ctx.fillStyle = kind === 'embers'
+        ? (i % 3 ? 'rgba(255,154,60,0.9)' : 'rgba(255,217,122,0.95)')
+        : 'rgba(255,180,120,0.4)';
+      ctx.beginPath(); ctx.arc(x, y, kind === 'embers' ? 1.8 + (i % 3) : 2.4 + (i % 4), 0, 7); ctx.fill();
+    }
+  } else if (kind === 'aurora') {
+    for (let i = 0; i < 70; i++) {
+      const x = ((i * 211 + time * (18 + speedPct * 90)) % (W + 40) + W + 40) % (W + 40) - 20;
+      const y = (i * 67) % 330 + Math.sin(time * 1.4 + i) * 12;
+      ctx.fillStyle = i % 4 ? 'rgba(53,240,208,0.55)' : 'rgba(255,143,181,0.6)';
+      ctx.beginPath(); ctx.arc(x, y, 1.6 + (i % 3), 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 function drawSprite(ctx, kind, x, y, scale, track, time) {
   const s = scale;
@@ -103,6 +252,28 @@ function drawSprite(ctx, kind, x, y, scale, track, time) {
     ctx.beginPath(); ctx.roundRect(38 * s, -hgt * 0.85, 20 * s, hgt * 0.46, 10 * s); ctx.fill();
     ctx.fillStyle = '#ff6fa5'; ctx.beginPath(); ctx.arc(0, -hgt - 4 * s, 11 * s, 0, 7); ctx.fill();
     ctx.fillStyle = 'rgba(125,249,255,0.85)'; ctx.fillRect(-16 * s, -hgt * 0.55, 32 * s, 5 * s);
+  } else if (kind === 'frostpine') {
+    const hgt = 280 * s;
+    ctx.fillStyle = '#3d2c22'; ctx.fillRect(-7 * s, -hgt * 0.3, 14 * s, hgt * 0.3);
+    const cols = ['#175d6e', '#1f7d8c', '#eafcff'];
+    for (let i = 0; i < 3; i++) {
+      const wdt = (156 - i * 38) * s, yy = -hgt * (0.26 + i * 0.24);
+      ctx.fillStyle = cols[i]; ctx.beginPath();
+      ctx.moveTo(-wdt / 2, yy); ctx.lineTo(0, yy - hgt * 0.34); ctx.lineTo(wdt / 2, yy); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.arc(Math.sin(i * 2.9) * 58 * s, -hgt * (0.4 + (i % 4) * 0.15), 6 * s, 0, 7); ctx.fill(); }
+  } else if (kind === 'lamp') {
+    const hgt = 300 * s;
+    ctx.fillStyle = '#1c2438'; ctx.fillRect(-6 * s, -hgt, 12 * s, hgt);
+    ctx.fillRect(-6 * s, -hgt, 74 * s, 10 * s);
+    const glow = ctx.createRadialGradient(66 * s, -hgt + 16 * s, 2, 66 * s, -hgt + 16 * s, 74 * s);
+    glow.addColorStop(0, 'rgba(255,233,168,0.95)'); glow.addColorStop(1, 'rgba(255,217,122,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(66 * s, -hgt + 16 * s, 74 * s, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(66 * s, -hgt + 16 * s, 13 * s, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ff5d73'; ctx.fillRect(-34 * s, -64 * s, 68 * s, 64 * s);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = `900 ${Math.max(8, 30 * s)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.fillText('⚓', 0, -22 * s);
   } else if (kind === 'banner' || kind === 'arch') {
     const wdt = 1150 * s, hgt = 330 * s;
     ctx.fillStyle = '#20263a';
@@ -144,6 +315,7 @@ function drawSprite(ctx, kind, x, y, scale, track, time) {
 export function drawKart(ctx, x, y, scale, color, trim, opts = {}) {
   const s = scale, w = 190 * s, h = 150 * s;
   ctx.save(); ctx.translate(x, y);
+  if (opts.ghost) { ctx.globalAlpha = 0.48; ctx.shadowColor = '#7df9ff'; ctx.shadowBlur = 26 * s; }
   if (opts.spin) ctx.rotate(Math.sin(opts.spin * 14) * 0.5);
   if (opts.drift) ctx.rotate(opts.drift * 0.16);
   const squash = opts.shrink ? 0.62 : 1; ctx.scale(1, squash);
@@ -281,19 +453,6 @@ export function renderRace(ctx, race, view) {
     // ground with checker mowing stripes
     ctx.fillStyle = c ? td.groundA : td.groundB;
     ctx.fillRect(0, seg.p2.screen.y, W, seg.p1.screen.y - seg.p2.screen.y);
-    if (seg.finish) {
-      // checkered finish band across the road
-      const cols = 10;
-      for (let i = 0; i < cols; i++) for (let r = 0; r < 2; r++) {
-        ctx.fillStyle = (i + r) % 2 ? '#141a2e' : '#ffffff';
-        const fx1 = seg.p1.screen.x - seg.p1.screen.w + (2 * seg.p1.screen.w) * i / cols;
-        const fx2 = seg.p2.screen.x - seg.p2.screen.w + (2 * seg.p2.screen.w) * i / cols;
-        const fw1 = 2 * seg.p1.screen.w / cols, fw2 = 2 * seg.p2.screen.w / cols;
-        const fy1 = lerp(seg.p1.screen.y, seg.p2.screen.y, r / 2), fy2 = lerp(seg.p1.screen.y, seg.p2.screen.y, (r + 1) / 2);
-        poly(ctx, lerp(fx1, fx2, r / 2), fy1, lerp(fx1, fx2, r / 2) + lerp(fw1, fw2, r / 2), fy1,
-          lerp(fx1, fx2, (r + 1) / 2) + lerp(fw1, fw2, (r + 1) / 2), fy2, lerp(fx1, fx2, (r + 1) / 2), fy2, ctx.fillStyle);
-      }
-    }
     poly(ctx, seg.p1.screen.x - seg.p1.screen.w - r1, seg.p1.screen.y, seg.p1.screen.x - seg.p1.screen.w, seg.p1.screen.y,
       seg.p2.screen.x - seg.p2.screen.w, seg.p2.screen.y, seg.p2.screen.x - seg.p2.screen.w - r2, seg.p2.screen.y, c ? td.rumbleA : td.rumbleB);
     poly(ctx, seg.p1.screen.x + seg.p1.screen.w + r1, seg.p1.screen.y, seg.p1.screen.x + seg.p1.screen.w, seg.p1.screen.y,
@@ -312,6 +471,19 @@ export function renderRace(ctx, race, view) {
         seg.p2.screen.x - seg.p2.screen.w + l2, seg.p2.screen.y, seg.p2.screen.x - seg.p2.screen.w, seg.p2.screen.y, td.accent);
       poly(ctx, seg.p1.screen.x + seg.p1.screen.w - l1, seg.p1.screen.y, seg.p1.screen.x + seg.p1.screen.w, seg.p1.screen.y,
         seg.p2.screen.x + seg.p2.screen.w, seg.p2.screen.y, seg.p2.screen.x + seg.p2.screen.w - l2, seg.p2.screen.y, td.accent);
+    }
+    if (seg.finish) {
+      // checkered finish band across the road
+      const cols = 10;
+      for (let i = 0; i < cols; i++) for (let r = 0; r < 2; r++) {
+        ctx.fillStyle = (i + r) % 2 ? '#141a2e' : '#ffffff';
+        const fx1 = seg.p1.screen.x - seg.p1.screen.w + (2 * seg.p1.screen.w) * i / cols;
+        const fx2 = seg.p2.screen.x - seg.p2.screen.w + (2 * seg.p2.screen.w) * i / cols;
+        const fw1 = 2 * seg.p1.screen.w / cols, fw2 = 2 * seg.p2.screen.w / cols;
+        const fy1 = lerp(seg.p1.screen.y, seg.p2.screen.y, r / 2), fy2 = lerp(seg.p1.screen.y, seg.p2.screen.y, (r + 1) / 2);
+        poly(ctx, lerp(fx1, fx2, r / 2), fy1, lerp(fx1, fx2, r / 2) + lerp(fw1, fw2, r / 2), fy1,
+          lerp(fx1, fx2, (r + 1) / 2) + lerp(fw1, fw2, (r + 1) / 2), fy2, lerp(fx1, fx2, (r + 1) / 2), fy2, ctx.fillStyle);
+      }
     }
     maxY = seg.p1.screen.y;
   }
@@ -349,9 +521,31 @@ export function renderRace(ctx, race, view) {
       if (sy > seg.clip + 4 && scale < 0.004) continue;
       drawKart(ctx, sx, sy, scale * 1250, r.color, '#ffffff', {
         number: r.grid + 1, name: r.name, spin: r.spin > 0 ? r.spin : 0,
-        shrink: r.shrink > 0, frozen: r.frozen > 0, shield: r.shield > 0,
-        boost: r.speed > MAX_SPEED * 0.98,
+        shrink: r.shrink > 0, frozen: r.frozen > 0, shield: r.shield > 0, star: r.starT > 0,
+        boost: r.boostFxT > 0 || r.speed > MAX_SPEED * 0.98,
       });
+      if (r.itemIcon && r.itemPopT > 0 && scale * 1250 > 0.16) {
+        const item = itemById(r.itemIcon), ks = scale * 1250;
+        const pop = 1 + Math.max(0, r.itemPopT - 1.35) * 1.1;
+        const bx = sx + 74 * ks, by = sy - 236 * ks;
+        ctx.save(); ctx.globalAlpha = Math.min(1, r.itemPopT * 1.6);
+        ctx.fillStyle = 'rgba(10,14,32,0.88)'; ctx.strokeStyle = item.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(bx, by, 27 * pop, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bx - 12, by + 22 * pop); ctx.lineTo(sx + 26 * ks, sy - 178 * ks); ctx.lineTo(bx + 8, by + 24 * pop); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.font = `900 ${Math.round(30 * pop)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(item.icon, bx, by + 2);
+        ctx.restore();
+      }
+    }
+    if (race.mode === 'timetrial' && race.ghost.pos) {
+      const gz = race.ghost.pos.z, gIdx = Math.floor(gz / SEG_LEN) % N;
+      if (gIdx === seg.index) {
+        const pct = (((gz % SEG_LEN) + SEG_LEN) % SEG_LEN) / SEG_LEN;
+        const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, pct);
+        const sx = lerp(seg.p1.screen.x, seg.p2.screen.x, pct) + scale * race.ghost.pos.offset * ROAD_W * W / 2;
+        const sy = lerp(seg.p1.screen.y, seg.p2.screen.y, pct);
+        if (scale * 1250 > 0.05) drawKart(ctx, sx, sy, scale * 1250, '#7df9ff', '#ffffff', { number: 'G', name: '👻 GHOST', ghost: true, boost: true });
+      }
     }
     if (seg.fog > 0.02) {
       ctx.fillStyle = td.fog; ctx.globalAlpha = seg.fog * 0.85;
@@ -359,7 +553,21 @@ export function renderRace(ctx, race, view) {
       ctx.globalAlpha = 1;
     }
   }
-  // Seeker orb in flight.
+  // Rival seeker orbs in flight, with trails.
+  for (const pr of race.projectiles || []) {
+    const dz = pr.dist - race.player.dist;
+    if (dz < -SEG_LEN * 2 || dz > SEG_LEN * 90) continue;
+    const scale = CAM_DEPTH / Math.max(1, Math.abs(dz) + SEG_LEN * 4) * 900;
+    const sx = W / 2 + (pr.offset - race.playerX) * scale * 2.2, sy = H * 0.62 - Math.max(0, dz) * 0.012;
+    ctx.save(); ctx.strokeStyle = 'rgba(142,123,255,0.55)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sx, sy + 44); ctx.quadraticCurveTo(sx + 16, sy + 22, sx, sy); ctx.stroke();
+    ctx.fillStyle = '#8e7bff'; ctx.shadowColor = '#8e7bff'; ctx.shadowBlur = 30;
+    ctx.beginPath(); ctx.arc(sx, sy, Math.max(7, scale * 0.055), 0, 7); ctx.fill();
+    ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.font = '900 18px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('◎', sx, sy);
+    ctx.restore();
+  }
+  // Player seeker orb in flight.
   if (race.seeker) {
     const s = race.seeker, dz = ((s.z - race.position) % track.length + track.length) % track.length;
     const scale = CAM_DEPTH / Math.max(1, dz) * 900;
@@ -394,6 +602,7 @@ export function renderRace(ctx, race, view) {
       ctx.stroke();
     }
   }
+  drawWeather(ctx, td, view.time, race.speed / MAX_SPEED);
   ctx.restore();
   drawHUD(ctx, race, view);
 }
@@ -406,23 +615,34 @@ export function drawHUD(ctx, race, view) {
   const td = race.track.trackDef;
   ctx.save(); ctx.textBaseline = 'middle';
   // Top-left: LAP + track name.
-  panel(ctx, 22, 20, 340, 96);
+  panel(ctx, 22, 20, 340, 104);
   ctx.fillStyle = td.accent; ctx.font = '900 30px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(`LAP ${Math.min(race.lap, race.laps)}/${race.laps}`, 42, 52);
   ctx.fillStyle = '#ffffff'; ctx.font = '700 21px system-ui, sans-serif';
-  ctx.fillText(td.name, 42, 88); ctx.fillStyle='rgba(255,255,255,0.75)';
+  ctx.fillText(race.mode === 'timetrial' ? `⏱ ${td.name}` : td.name, 42, 88);
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '700 14px system-ui, sans-serif';
+  ctx.fillText(td.weatherLabel || '', 42, 108);
   ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'right';
   ctx.fillText(`TIME ${fmtTime(race.time)}`, 344, 52);
   ctx.fillText(`BEST ${fmtTime(race.bestLap)}`, 344, 88);
   ctx.textAlign = 'left';
-  // Top-right: position, huge.
+  // Top-right: position huge — or, in time trial, the live ghost delta.
   panel(ctx, W - 252, 20, 230, 110);
   ctx.textAlign = 'center';
-  ctx.fillStyle = pos === 1 ? '#ffd97a' : '#ffffff';
-  ctx.font = '900 64px system-ui, sans-serif';
-  ctx.fillText(`${pos}${['st', 'nd', 'rd'][pos - 1] || 'th'}`, W - 137, 66);
-  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = '700 18px system-ui, sans-serif';
-  ctx.fillText('of 12 racers', W - 137, 108);
+  if (race.mode === 'timetrial') {
+    const d = race.ghost.delta;
+    ctx.fillStyle = d == null ? '#ffffff' : d >= 0 ? '#7ee85a' : '#ff8fa3';
+    ctx.font = '900 52px system-ui, sans-serif';
+    ctx.fillText(d == null ? '👻 --' : `${d >= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`, W - 137, 62);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '700 17px system-ui, sans-serif';
+    ctx.fillText(race.ghost.bestTime ? `vs ghost · best ${fmtTime(race.ghost.bestTime)}` : 'set a lap to summon your ghost', W - 137, 102);
+  } else {
+    ctx.fillStyle = pos === 1 ? '#ffd97a' : '#ffffff';
+    ctx.font = '900 64px system-ui, sans-serif';
+    ctx.fillText(`${pos}${['st', 'nd', 'rd'][pos - 1] || 'th'}`, W - 137, 66);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = '700 18px system-ui, sans-serif';
+    ctx.fillText('of 12 racers', W - 137, 108);
+  }
   // Item slot, top-centre.
   panel(ctx, W / 2 - 118, 20, 236, 96);
   ctx.textAlign = 'center';
@@ -468,14 +688,23 @@ export function drawHUD(ctx, race, view) {
     ctx.beginPath(); ctx.arc(42 + x * 180, H - 168 + y * 128, r.isPlayer ? 7 : 4.5, 0, 7); ctx.fill();
     if (r.isPlayer) { ctx.strokeStyle = '#ff5d73'; ctx.lineWidth = 3; ctx.stroke(); }
   }
-  // Leader ticker under lap panel.
-  const board = standings(race).slice(0, 4);
-  panel(ctx, 22, 128, 340, 34 + board.length * 30);
+  // Leader ticker under lap panel — or lap-by-lap times in time trial.
+  if (race.mode === 'timetrial') {
+    panel(ctx, 22, 136, 340, 128);
+    ctx.font = '800 20px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#7df9ff'; ctx.fillText('⏱ TIME TRIAL — SOLO vs CLOCK', 42, 164);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`LAST LAP   ${fmtTime(race.lastLap)}`, 42, 198);
+    ctx.fillStyle = '#ffd97a';
+    ctx.fillText(`BEST LAP   ${fmtTime(race.bestLap)}`, 42, 230);
+  }
+  const board = race.mode === 'timetrial' ? [] : standings(race).slice(0, 4);
+  if (board.length) panel(ctx, 22, 136, 340, 34 + board.length * 30);
   ctx.font = '700 19px system-ui, sans-serif'; ctx.textAlign = 'left';
   board.forEach((r, i) => {
     ctx.fillStyle = r.isPlayer ? '#ffd97a' : '#ffffff';
-    ctx.fillText(`${i + 1}. ${r.name}${r.finished ? ' 🏁' : ''}`, 42, 158 + i * 30);
-    ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(330, 158 + i * 30, 8, 0, 7); ctx.fill();
+    ctx.fillText(`${i + 1}. ${r.name}${r.finished ? ' 🏁' : ''}`, 42, 166 + i * 30);
+    ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(330, 166 + i * 30, 8, 0, 7); ctx.fill();
   });
   // Centre message / countdown.
   if (race.state === 'countdown') {
@@ -490,7 +719,7 @@ export function drawHUD(ctx, race, view) {
     ctx.fillText('Hold ↑ / W to launch!', W / 2, H * 0.4 + 138);
   } else if (race.messageT > 0 && race.message) {
     ctx.textAlign = 'center';
-    ctx.font = '900 76px system-ui, sans-serif';
+    ctx.font = '900 62px system-ui, sans-serif';
     ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(10,14,32,0.8)';
     ctx.strokeText(race.message, W / 2, H * 0.3);
     ctx.fillStyle = race.message === 'GO!' ? '#7ee85a' : '#ffd97a';

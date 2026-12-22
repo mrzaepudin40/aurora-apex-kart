@@ -1,8 +1,10 @@
 // Aurora Apex Kart — a pseudo-3D canvas kart racer built for MAKE.FUN.
-// Scale: 12 racers on track at once, 4 distinct circuits, 9 usable items,
-// and 3 cups that string races into a championship with a podium finish.
+// Scale: 12 racers on track at once, 6 distinct circuits (each with its own
+// weather and landmark silhouette), 9 usable items, 4 cups that string races
+// into a championship with a podium finish, and a solo time-trial mode that
+// records your best lap and replays it as a translucent ghost kart.
 // Core feel: hold a drift through corners to charge a boost, smash item
-// boxes for shells, bananas, mushrooms and more, and climb the standings.
+// boxes, dodge rival seeker orbs, and climb the standings.
 // This entrypoint program is only the packager: it copies the playable
 // game/ folder plus the screenshots/ captures into the output directory
 // and writes a deterministic dossier.json describing the entry.
@@ -29,7 +31,7 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const entryName = 'Aurora Apex Kart';
-const entryScale = '12 racers, 4 tracks, 9 items, 3 cups';
+const entryScale = '12 racers, 6 tracks, 9 items, 4 cups, ghost time trial';
 console.log(`${entryName} - ${entryScale}: packaging game and screenshots`);
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
