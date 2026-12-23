@@ -1,30 +1,32 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS, CUPS, KARTS, RACERS, ITEMS, rollItem } from '../game/src/data.js';
-import { buildTrack, makeRace, updateRace, useItem, standings, rivalUseItem, ghostAt, SEG_LEN, MAX_SPEED } from '../game/src/engine.js';
+import { buildTrack, makeRace, updateRace, useItem, standings, rivalUseItem, ghostAt, popBalloon, SEG_LEN, MAX_SPEED } from '../game/src/engine.js';
 
-test('scale: 6 tracks, 4 cups, 6 karts, 12 racers, 9 items', () => {
-  assert.equal(TRACKS.length, 6); assert.equal(CUPS.length, 4);
-  assert.equal(KARTS.length, 6); assert.equal(RACERS.length, 12); assert.equal(ITEMS.length, 9);
-  assert.equal(CUPS[3].tracks.length, 6);
+test('scale: 8 tracks, 5 cups, 6 karts, 12 racers, 12 items', () => {
+  assert.equal(TRACKS.length, 8); assert.equal(CUPS.length, 5);
+  assert.equal(KARTS.length, 6); assert.equal(RACERS.length, 12); assert.equal(ITEMS.length, 12);
+  assert.equal(CUPS[4].tracks.length, 8);
+  assert.deepEqual(TRACKS.slice(6).map(t => t.id), ['crystal', 'sky']);
+  assert.deepEqual(ITEMS.slice(9).map(i => i.id), ['oil', 'shock', 'warp']);
 });
-test('cups are valid: every cup track exists, grand prix covers all six once', () => {
+test('cups are valid: every cup track exists, grand prix covers all eight once', () => {
   const ids = new Set(TRACKS.map(t => t.id));
-  assert.equal(ids.size, 6);
+  assert.equal(ids.size, 8);
   for (const cup of CUPS) {
     assert.ok(cup.tracks.length >= 2, cup.name);
     for (const id of cup.tracks) assert.ok(ids.has(id), `${cup.name} -> ${id}`);
     assert.equal(new Set(cup.tracks).size, cup.tracks.length, cup.name + ' duplicates');
   }
-  assert.deepEqual([...CUPS[3].tracks].sort(), [...ids].sort());
+  assert.deepEqual([...CUPS[4].tracks].sort(), [...ids].sort());
   for (const t of TRACKS) assert.ok(CUPS.some(c => c.name === t.cup && c.tracks.includes(t.id)), t.id + ' cup field');
 });
 test('every track has distinct weather and landmark fields', () => {
   const weathers = TRACKS.map(t => t.weather), landmarks = TRACKS.map(t => t.landmark);
-  assert.equal(new Set(weathers).size, 6, weathers.join(','));
-  assert.equal(new Set(landmarks).size, 6, landmarks.join(','));
+  assert.equal(new Set(weathers).size, 8, weathers.join(','));
+  assert.equal(new Set(landmarks).size, 8, landmarks.join(','));
   for (const t of TRACKS) {
-    assert.ok(['aurora', 'dust', 'petals', 'embers', 'snow', 'rain'].includes(t.weather), t.id);
+    assert.ok(['aurora', 'dust', 'petals', 'embers', 'snow', 'rain', 'glowspores', 'clouds'].includes(t.weather), t.id);
     assert.ok(t.weatherLabel && t.landmark && t.sprite && t.accent, t.id);
   }
 });
@@ -138,17 +140,23 @@ test('rival items: every branch pops an icon and applies its effect', () => {
   rival.dist = SEG_LEN * 60; rival.z = SEG_LEN * 60; rival.speed = MAX_SPEED * 0.8;
   assert.equal(rivalUseItem(race, rival, 0.1), 'boost');
   assert.ok(rival.boostFxT > 0 && rival.itemPopT > 0);
-  assert.equal(rivalUseItem(race, rival, 0.42), 'thorn');
+  assert.equal(rivalUseItem(race, rival, 0.34), 'thorn');
   assert.ok(track.segments.some(sg => sg.traps.length > 0));
-  assert.equal(rivalUseItem(race, rival, 0.57), 'shield');
+  assert.equal(rivalUseItem(race, rival, 0.46), 'shield');
   assert.ok(rival.shield > 0);
-  assert.equal(rivalUseItem(race, rival, 0.7), 'star');
+  assert.equal(rivalUseItem(race, rival, 0.57), 'star');
   assert.ok(rival.starT > 0);
   race.racers[2].dist = SEG_LEN * 90; // a target ahead for the seeker
-  assert.equal(rivalUseItem(race, rival, 0.82), 'seeker');
+  assert.equal(rivalUseItem(race, rival, 0.68), 'seeker');
   assert.equal(race.projectiles.length, 1);
-  assert.equal(rivalUseItem(race, rival, 0.95), 'frost');
-  assert.equal(rival.itemIcon, 'frost');
+  assert.equal(rivalUseItem(race, rival, 0.79), 'frost');
+  assert.equal(rivalUseItem(race, rival, 0.87), 'oil');
+  assert.ok(track.segments.some(sg => sg.traps.some(tr => tr.kind === 'oil')));
+  assert.equal(rivalUseItem(race, rival, 0.93), 'shock');
+  const distBeforeWarp = rival.dist;
+  assert.equal(rivalUseItem(race, rival, 0.99), 'warp');
+  assert.ok(rival.dist > distBeforeWarp, 'rival warped forward');
+  assert.equal(rival.itemIcon, 'warp');
   // Projectile flies and resolves without crashing the race.
   const input = { up: true, down: false, left: false, right: false, drift: false, mouseSteer: 0 };
   for (let i = 0; i < 60 * 4; i++) updateRace(race, input, 1 / 60);
@@ -164,4 +172,112 @@ test('time trial item boxes hold boosts only', () => {
   const input = { up: true, down: false, left: false, right: false, drift: false, mouseSteer: 0 };
   for (let i = 0; i < 120 && !race.item; i++) updateRace(race, input, 1 / 60);
   assert.ok(['boost', 'triple'].includes(race.item), 'item ' + race.item);
+});
+
+test('new items: oil trio, shockwave and warp gate all work', () => {
+  const track = buildTrack(TRACKS[6]); // crystal cavern
+  const race = makeRace(track, KARTS[0], 3);
+  race.state = 'racing';
+  race.player.dist = SEG_LEN * 200; race.position = SEG_LEN * 200;
+  race.item = 'oil'; race.itemCount = 1; assert.ok(useItem(race));
+  const slicks = track.segments.flatMap(sg => sg.traps).filter(tr => tr.kind === 'oil');
+  assert.equal(slicks.length, 3);
+  // Shockwave spins close rivals, spares distant ones.
+  race.racers[1].dist = race.player.dist + SEG_LEN * 10;
+  race.racers[2].dist = race.player.dist + SEG_LEN * 60;
+  race.item = 'shock'; race.itemCount = 1; useItem(race);
+  assert.ok(race.shockT > 0);
+  assert.ok(race.racers[1].spin > 0, 'close rival spun');
+  assert.equal(race.racers[2].spin, 0, 'distant rival spared');
+  // Warp gate teleports the player down the road with a boost.
+  const before = race.player.dist;
+  race.item = 'warp'; race.itemCount = 1; useItem(race);
+  assert.equal(race.player.dist - before, SEG_LEN * 18);
+  assert.ok(race.boostT > 0 && race.warpT > 0);
+  // Roll table can produce all three new items.
+  const rolled = new Set();
+  for (let pos = 1; pos <= 12; pos++) for (let i = 0; i < 40; i++) rolled.add(rollItem(pos, () => i / 40));
+  for (const id of ['oil', 'shock', 'warp']) assert.ok(rolled.has(id), id + ' rollable');
+});
+
+test('balloon battle: hits pop balloons, shield blocks, elimination ends it', () => {
+  const track = buildTrack(TRACKS[7]); // sky circuit arena
+  const race = makeRace(track, KARTS[0], 3, { mode: 'battle' });
+  assert.equal(race.mode, 'battle');
+  assert.equal(race.racers.length, 12);
+  assert.ok(race.racers.every(r => r.balloons === 3 && !r.eliminated));
+  race.state = 'racing';
+  const rival = race.racers[1];
+  assert.ok(popBalloon(race, rival, race.player));
+  assert.equal(rival.balloons, 2);
+  assert.equal(race.player.hits, 1);
+  // Cooldown stops one contact draining every balloon at once.
+  assert.equal(popBalloon(race, rival, race.player), false);
+  rival.popCooldown = 0;
+  rival.shield = 5;
+  assert.equal(popBalloon(race, rival, race.player), false);
+  assert.equal(rival.balloons, 2, 'shield blocked the pop');
+  assert.equal(rival.shield, 0, 'shield consumed');
+  // Shockwave in battle pops nearby balloons.
+  rival.dist = race.player.dist + SEG_LEN * 8;
+  race.item = 'shock'; race.itemCount = 1; useItem(race);
+  assert.equal(rival.balloons, 1);
+  // Standings rank by balloons, then pops.
+  const board = standings(race);
+  assert.equal(board[0].balloons, 3);
+  assert.ok(board.at(-1).balloons <= 1);
+  // Eliminating everyone else ends the battle with the player champion.
+  for (const r of race.racers.slice(1)) { r.balloons = 1; r.popCooldown = 0; r.shield = 0; popBalloon(race, r, race.player); }
+  assert.ok(race.battle.over);
+  assert.equal(race.state, 'finished');
+  assert.equal(race.finalPos, 1);
+  assert.ok(race.racers.slice(1).every(r => r.eliminated));
+});
+
+test('balloon battle: clock expiry and player elimination both finish', () => {
+  const input = { up: true, down: false, left: false, right: false, drift: false, mouseSteer: 0 };
+  const timed = makeRace(buildTrack(TRACKS[6]), KARTS[0], 3, { mode: 'battle' });
+  timed.state = 'racing'; timed.battle.timeLeft = 0.05;
+  for (let i = 0; i < 10 && !timed.battle.over; i++) updateRace(timed, input, 1 / 60);
+  assert.ok(timed.battle.over && timed.finalPos >= 1);
+  const doomed = makeRace(buildTrack(TRACKS[6]), KARTS[0], 3, { mode: 'battle' });
+  doomed.state = 'racing';
+  doomed.player.balloons = 1;
+  assert.ok(popBalloon(doomed, doomed.player, doomed.racers[1]));
+  assert.ok(doomed.player.eliminated && doomed.battle.over);
+  // Laps never finish a battle: crossing the line keeps it running.
+  const looping = makeRace(buildTrack(TRACKS[6]), KARTS[0], 3, { mode: 'battle' });
+  looping.state = 'racing';
+  looping.player.dist = 3 * looping.track.length - SEG_LEN;
+  looping.position = looping.track.length - SEG_LEN;
+  looping.speed = SEG_LEN * 55;
+  for (let i = 0; i < 30; i++) updateRace(looping, input, 1 / 60);
+  assert.equal(looping.state, 'racing');
+  assert.equal(looping.finished, false);
+});
+
+test('mirror mode flips curves and roadside, keeps the loop closed', () => {
+  for (const t of TRACKS) {
+    const normal = buildTrack(t);
+    const mirrored = buildTrack(t, { mirror: true });
+    assert.equal(mirrored.mirror, true);
+    assert.equal(mirrored.segments.length, normal.segments.length, t.id);
+    for (let i = 0; i < normal.segments.length; i += 17) {
+      assert.ok(Math.abs(normal.segments[i].curve + mirrored.segments[i].curve) < 1e-9, t.id + ' curve ' + i);
+    }
+    assert.ok(Math.abs(mirrored.segments.at(-1).p2.world.y) < 1, t.id + ' loop height');
+    const race = makeRace(mirrored, KARTS[0], 3);
+    assert.equal(race.mirror, true);
+  }
+});
+
+test('dense roadside: gantry, stands and props all along every track', () => {
+  for (const t of TRACKS) {
+    const track = buildTrack(t);
+    const kinds = track.segments.flatMap(sg => sg.sprites.map(sp => sp.kind));
+    assert.ok(kinds.length > track.segments.length * 0.8, t.id + ' sprites ' + kinds.length);
+    for (const kind of ['gantry', 'stand', 'banner', 'balloon', 'sign', t.sprite, t.sprite2]) {
+      assert.ok(kinds.includes(kind), t.id + ' missing ' + kind);
+    }
+  }
 });

@@ -1,4 +1,5 @@
-// AURORA APEX KART — game shell: menus, garage, cups, time trial, input (keyboard + mouse), race loop.
+// AURORA APEX KART — game shell: menus, garage, cups, time trial, balloon battle, mirror mode,
+// input (keyboard + mouse), race loop.
 import { TRACKS, CUPS, KARTS, ITEMS, itemById } from './data.js';
 import { buildTrack, makeRace, updateRace, useItem, standings, fmtTime, SEG_LEN, MAX_SPEED } from './engine.js';
 import { renderRace, drawSky, drawKart, drawWeather, W, H } from './render.js';
@@ -13,9 +14,9 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
 
 const S = {
-  screen: 'title', kart: KARTS[0], cup: CUPS[3], cupIndex: 0, cupPoints: {},
+  screen: 'title', kart: KARTS[0], cup: CUPS[4], cupIndex: 0, cupPoints: {},
   track: null, race: null, paused: false, skyOffset: 0, time: 0, steerVisual: 0,
-  mode: 'race', ttTrack: TRACKS[4],
+  mode: 'race', ttTrack: TRACKS[4], battleTrack: TRACKS[6], mirror: false,
   keys: {}, mouseSteer: 0, mouseDown: false, lastCount: 9, resultsShown: false,
 };
 let toastTimer = null;
@@ -32,20 +33,25 @@ function showTitle() {
   S.screen = 'title'; S.race = null;
   el(`<div class="panel">
     <h1 class="title">AURORA APEX KART</h1>
-    <div class="scale-banner">12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · 6 KARTS</div>
+    <div class="scale-banner">12 RACERS · 8 TRACKS · 12 ITEMS · 5 CUPS · BATTLE + GHOST</div>
     <p class="tagline">Drift sunset coasts, neon canyons, sakura switchbacks, a volcanic caldera, a snow-squall
-    glacier and rain-slick harbour docks. Beat 11 rivals — or chase your own <b>ghost</b> in Time Trial.</p>
+    glacier, rain-slick harbour docks, a glowing <b>crystal cavern</b> and floating <b>sky islands</b>.
+    Beat 11 rivals, pop their balloons in <b>Battle</b>, flip every circuit with <b>Mirror</b> — or chase your own <b>ghost</b>.</p>
     <div class="btnrow">
       <button class="big" id="b-race">🏁 GRAND PRIX</button>
       <button class="big" id="b-tt" style="background:linear-gradient(180deg,#7df9ff,#35a8f0);box-shadow:0 7px 0 #1d6ea8,0 14px 28px rgba(0,0,0,.4)">⏱ TIME TRIAL</button>
+      <button class="big" id="b-battle" style="background:linear-gradient(180deg,#ffb7d5,#ff5d8f);box-shadow:0 7px 0 #b03a63,0 14px 28px rgba(0,0,0,.4)">🎈 BALLOON BATTLE</button>
+      <button id="b-mirror">🪞 Mirror: ${S.mirror ? 'ON' : 'OFF'}</button>
       <button id="b-garage">🛠 Garage</button>
       <button id="b-tracks">🗺 Tracks &amp; Cups</button>
       <button id="b-how">❓ How to Play</button>
     </div>
-    <p class="small">Your kart: <b>${esc(S.kart.name)}</b> · Cup: <b>${esc(S.cup.name)}</b> · ↑/W drive · ←→ steer · SHIFT drift · SPACE item · T time trial · M mute</p>
+    <p class="small">Your kart: <b>${esc(S.kart.name)}</b> · Cup: <b>${esc(S.cup.name)}</b> · Mirror: <b>${S.mirror ? 'ON 🪞' : 'off'}</b> · ↑/W drive · ←→ steer · SHIFT drift · SPACE item · T time trial · B battle · M mute</p>
   </div>`);
   document.getElementById('b-race').onclick = () => { audio.ensure(); audio.click(); startCup(); };
   document.getElementById('b-tt').onclick = () => { audio.ensure(); audio.click(); showTimeTrial(); };
+  document.getElementById('b-battle').onclick = () => { audio.ensure(); audio.click(); showBattle(); };
+  document.getElementById('b-mirror').onclick = () => { audio.ensure(); audio.click(); S.mirror = !S.mirror; toast(S.mirror ? '🪞 Mirror mode ON — every circuit flipped!' : '🪞 Mirror mode off'); showTitle(); };
   document.getElementById('b-garage').onclick = () => { audio.ensure(); audio.click(); showGarage(); };
   document.getElementById('b-tracks').onclick = () => { audio.ensure(); audio.click(); showTracks(); };
   document.getElementById('b-how').onclick = () => { audio.ensure(); audio.click(); showHow(); };
@@ -83,7 +89,7 @@ function showTracks() {
       <div class="card"><div class="swatch" style="background:linear-gradient(180deg, ${t.sky[1]}, ${t.sky[3]})"></div>
       <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><p><b>${t.laps} laps</b> · ${t.difficulty} · ${esc(t.weatherLabel)} · ${esc(t.cup)}</p></div>`).join('')}
     </div>
-    <div class="cards four">${CUPS.map((c, i) => `
+    <div class="cards">${CUPS.map((c, i) => `
       <div class="card ${c.name === S.cup.name ? 'sel' : ''}" data-cup="${i}">
       <h3>🏆 ${esc(c.name)}</h3><p>${esc(c.blurb)}</p><p><b>${c.tracks.length} races</b></p></div>`).join('')}
     </div>
@@ -115,13 +121,35 @@ function showTimeTrial() {
   document.getElementById('b-go').onclick = () => { audio.click(); startTimeTrial(); };
   document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
 }
+function showBattle() {
+  S.screen = 'battle';
+  el(`<div class="panel" style="width:1120px">
+    <h2 class="head">🎈 Balloon Battle — Last Kart Floating</h2>
+    <p class="sub">12 karts, 3 balloons each, 2 minutes on the clock. Seeker orbs, shockwaves, oil slicks,
+    traps and star rams pop balloons — shield and star block the hit. Pick your arena circuit:</p>
+    <div class="cards">${TRACKS.map(t => `
+      <div class="card ${t.id === S.battleTrack.id ? 'sel' : ''}" data-battle="${t.id}">
+      <div class="swatch" style="background:linear-gradient(180deg, ${t.sky[1]}, ${t.sky[3]})"></div>
+      <h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p>
+      <p>🎈🎈🎈 · ${t.difficulty} · ${esc(t.weatherLabel)}</p></div>`).join('')}
+    </div>
+    <div class="btnrow"><button class="big" id="b-go">🎈 Battle — ${esc(S.battleTrack.name)}${S.mirror ? ' 🪞' : ''}</button>
+    <button class="ghost" id="b-back">← Title</button></div>
+  </div>`);
+  overlay.querySelectorAll('[data-battle]').forEach(c => c.onclick = () => {
+    S.battleTrack = TRACKS.find(t => t.id === c.dataset.battle); audio.click(); showBattle();
+  });
+  document.getElementById('b-go').onclick = () => { audio.click(); startBattle(); };
+  document.getElementById('b-back').onclick = () => { audio.click(); showTitle(); };
+}
 function showHow() {
   S.screen = 'how';
   el(`<div class="panel" style="width:860px">
     <h2 class="head">❓ How to Play</h2>
-    <p class="sub">Finish first over 3 laps against 11 rivals, or pick <b>⏱ Time Trial</b> to race solo against
-    the clock and your own best-lap ghost. Item boxes hold 9 original items — leaders get defence, tail-enders get fireworks,
-    and rivals fire theirs back: watch for the icon pop above their kart.</p>
+    <p class="sub">Finish first over 3 laps against 11 rivals across 8 tracks and 5 cups, pick <b>⏱ Time Trial</b> to race solo against
+    the clock and your own best-lap ghost, or enter <b>🎈 Balloon Battle</b>: everyone carries 3 balloons, item hits pop them,
+    last kart floating wins (2-minute clock). <b>🪞 Mirror</b> flips every circuit left-right. Item boxes hold 12 original items —
+    leaders get defence, tail-enders get fireworks, and rivals fire theirs back: watch for the icon pop above their kart.</p>
     <div class="keys">
       <span><kbd>↑</kbd> <kbd>W</kbd></span><span>Accelerate (hold at countdown for a launch)</span>
       <span><kbd>←</kbd><kbd>→</kbd> <kbd>A</kbd><kbd>D</kbd> / mouse</span><span>Steer — move the mouse to lean, hold click to drive</span>
@@ -140,16 +168,21 @@ function showHow() {
 // ---------- race flow ----------
 function startCup() { S.mode = 'race'; S.cupIndex = 0; S.cupPoints = {}; startRace(); }
 function startTimeTrial() { S.mode = 'timetrial'; startRace(); }
+function startBattle() { S.mode = 'battle'; startRace(); }
 function startRace() {
-  const trackDef = S.mode === 'timetrial' ? S.ttTrack : TRACKS.find(t => t.id === S.cup.tracks[S.cupIndex]);
-  S.track = buildTrack(trackDef);
+  const trackDef = S.mode === 'timetrial' ? S.ttTrack
+    : S.mode === 'battle' ? S.battleTrack
+    : TRACKS.find(t => t.id === S.cup.tracks[S.cupIndex]);
+  S.track = buildTrack(trackDef, { mirror: S.mirror });
   S.race = makeRace(S.track, S.kart, trackDef.laps, { mode: S.mode });
   S.screen = 'race'; S.paused = false; S.resultsShown = false; S.lastCount = 9;
   clearOverlay();
   audio.ensure(); audio.startMusic();
   toast(S.mode === 'timetrial'
-    ? `⏱ Time Trial — ${trackDef.name} · ${trackDef.weatherLabel} · set a lap, then chase your ghost!`
-    : `🏁 ${S.cup.name} — Race ${S.cupIndex + 1}/${S.cup.tracks.length}: ${trackDef.name} · ${trackDef.laps} laps`, 3400);
+    ? `⏱ Time Trial — ${trackDef.name}${S.mirror ? ' 🪞' : ''} · ${trackDef.weatherLabel} · set a lap, then chase your ghost!`
+    : S.mode === 'battle'
+      ? `🎈 Balloon Battle — ${trackDef.name}${S.mirror ? ' 🪞' : ''} · 3 balloons each · pop them all!`
+      : `🏁 ${S.cup.name} — Race ${S.cupIndex + 1}/${S.cup.tracks.length}: ${trackDef.name}${S.mirror ? ' 🪞 MIRROR' : ''} · ${trackDef.laps} laps`, 3400);
 }
 const POINTS = [15, 12, 10, 8, 6, 5, 4, 3, 2, 1, 0, 0];
 function showResults() {
@@ -175,6 +208,33 @@ function showResults() {
     audio.fanfare(); audio.stopMusic();
     document.getElementById('b-retry').onclick = () => { audio.click(); startTimeTrial(); };
     document.getElementById('b-tt').onclick = () => { audio.click(); showTimeTrial(); };
+    document.getElementById('b-title').onclick = () => { audio.click(); showTitle(); };
+    return;
+  }
+  if (race.mode === 'battle') {
+    const board = standings(race);
+    const pos = race.finalPos;
+    const medal = pos === 1 ? '🎈 BATTLE CHAMPION — LAST KART FLOATING!' : pos <= 3 ? `🎈 Podium — ${pos}${pos === 2 ? 'nd' : 'rd'} place!` : `🎈 Battle over — ${pos}th of 12`;
+    el(`<div class="panel" style="width:900px">
+      <h2 class="head">${medal}</h2>
+      <p class="sub">${esc(race.track.trackDef.name)}${race.mirror ? ' 🪞 MIRROR' : ''} · you popped ${race.player.hits} balloons · ${'🎈'.repeat(Math.max(0, race.player.balloons)) || '💥 none'} left</p>
+      <div class="podium">
+        <div class="step p2">🥈<br>${esc(board[1]?.name ?? '')}</div>
+        <div class="step p1">👑<br>${esc(board[0]?.name ?? '')}</div>
+        <div class="step p3">🥉<br>${esc(board[2]?.name ?? '')}</div>
+      </div>
+      <table class="results"><tr><th>#</th><th>Racer</th><th>Balloons</th><th>Pops</th></tr>
+      ${board.map((r, i) => `<tr class="${r.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${r.eliminated ? ' 💥' : ''}</td><td>${'🎈'.repeat(Math.max(0, r.balloons)) || '—'}</td><td>${r.hits}</td></tr>`).join('')}
+      </table>
+      <div class="btnrow">
+        <button class="big" id="b-again">🎈 Battle again</button>
+        <button id="b-arena">🗺 Other arena</button>
+        <button class="ghost" id="b-title">Title</button>
+      </div>
+    </div>`);
+    audio.fanfare(); audio.stopMusic();
+    document.getElementById('b-again').onclick = () => { audio.click(); startBattle(); };
+    document.getElementById('b-arena').onclick = () => { audio.click(); showBattle(); };
     document.getElementById('b-title').onclick = () => { audio.click(); showTitle(); };
     return;
   }
@@ -235,6 +295,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyP' || e.code === 'Escape') { S.paused = !S.paused; S.paused ? showPause() : clearOverlay(); }
     if (e.code === 'KeyR' && !S.resultsShown) startRace();
   } else if (e.code === 'KeyT' && S.screen === 'title') { audio.click(); showTimeTrial(); }
+  else if (e.code === 'KeyB' && S.screen === 'title') { audio.click(); showBattle(); }
   else if (e.code === 'Enter' || e.code === 'Space') {
     const b = overlay.querySelector('button.big'); if (b) b.click();
   }
@@ -279,6 +340,12 @@ function handleEvents(race) {
     else if (ev.type === 'starHit') toast(`★ You launched ${ev.name}!`);
     else if (ev.type === 'ghostSaved') toast(`👻 New best lap ${fmtTime(ev.time)} — ghost updated!`);
     else if (ev.type === 'rivalFrost') toast(`❄ ${ev.name} fired a Frost Wave!`);
+    else if (ev.type === 'oil') toast('🛢 Oil Slick Trio dropped!');
+    else if (ev.type === 'shock') { audio.hit(); toast('📯 SHOCKWAVE HORN!'); }
+    else if (ev.type === 'warp') { audio.boost(); toast('🌀 WARP GATE!'); }
+    else if (ev.type === 'rivalShock') toast(`📯 ${ev.name} blasted a Shockwave Horn!`);
+    else if (ev.type === 'balloonPop') { audio.hit(); toast(ev.name === 'YOU' ? `🎈 Your balloon popped — ${ev.left} left!` : `🎈 ${ev.name}'s balloon popped — ${ev.left} left!`); }
+    else if (ev.type === 'eliminated') toast(`💥 ${ev.name} is out of balloons!`);
     else if (ev.type === 'lap') audio.lap(false);
     else if (ev.type === 'finalLap') { audio.lap(true); toast('🏁 FINAL LAP!'); }
     else if (ev.type === 'finish') { audio.fanfare(); setTimeout(() => { if (S.race === race && !S.resultsShown) showResults(); }, 1600); }
@@ -288,10 +355,10 @@ function handleEvents(race) {
 // ---------- screenshot staging (real game state, deterministic) ----------
 function stageShot(name) {
   // Each shot stages a different track so weather + landmark read at a glance.
-  const trackDef = name === 'grid' ? TRACKS[5] : name === 'ghost' ? TRACKS[2]
-    : name === 'finish' ? TRACKS[3] : TRACKS[4]; // cover = glacier snow
+  const trackDef = name === 'grid' ? TRACKS[6] : name === 'ghost' ? TRACKS[2]
+    : name === 'battle' ? TRACKS[6] : TRACKS[7]; // cover + finish = Sky Circuit, grid + battle = Crystal Cavern
   S.track = buildTrack(trackDef);
-  S.mode = name === 'ghost' ? 'timetrial' : 'race';
+  S.mode = name === 'ghost' ? 'timetrial' : name === 'battle' ? 'battle' : 'race';
   S.race = makeRace(S.track, KARTS[0], 3, { mode: S.mode });
   const race = S.race, L = S.track.length;
   const place = (r, dist, offset, speedRatio = 0.9) => {
@@ -302,7 +369,7 @@ function stageShot(name) {
   if (name === 'grid') {
     race.state = 'countdown'; race.countdown = 2.6;
     race.message = ''; race.time = 0;
-    // full 12-kart grid ahead of the player on the rain-slick harbour docks
+    // full 12-kart grid ahead of the player under the crystal-cavern gantry
     race.racers.forEach((r, i) => {
       if (r.isPlayer) { place(r, -SEG_LEN * 19.5, -0.45, 0); }
       else place(r, -SEG_LEN * (1 + i * 1.5), [-0.62, 0.55, -0.25, 0.7, -0.7, 0.2][i % 6], 0);
@@ -325,32 +392,56 @@ function stageShot(name) {
   } else if (name === 'finish') {
     race.state = 'racing'; race.time = 168.4; race.lap = 3; race.player.lap = 3;
     race.bestLap = 54.2;
-    const base = 2 * L - SEG_LEN * 3;
-    place(race.player, base, 0); race.position = ((base % L) + L) % L;
-    race.playerX = 0; race.speed = MAX_SPEED * 1.02; race.boostT = 1.4;
-    race.racers.slice(1).forEach((r, i) => place(r, base - SEG_LEN * (4 + i * 6), [-0.68, 0.55, -0.25, 0.3][i % 4]));
+    const base = 2 * L - SEG_LEN * 4;
+    place(race.player, base, -0.15); race.position = ((base % L) + L) % L;
+    race.playerX = -0.15; race.speed = MAX_SPEED * 1.02; race.boostT = 1.4; race.confettiT = 3;
+    race.item = 'star'; race.itemCount = 1; race.star = 4;
+    const fspots = [[9, 0.42], [12, -0.62], [17, 0.25], [23, -0.35], [30, 0.65], [38, -0.55], [47, 0.4], [57, -0.3], [69, 0.55], [83, -0.6], [99, 0.3]];
+    // The field is a lap down: visible ahead on the road, player genuinely first.
+    race.racers.slice(1).forEach((r, i) => place(r, base - L + SEG_LEN * fspots[i][0], fspots[i][1]));
+    race.racers[1].itemIcon = 'boost'; race.racers[1].itemPopT = 1.5; race.racers[1].boostFxT = 1.2;
     race.message = 'FINISH — YOU FIRST!'; race.messageT = 3;
-  } else { // cover: glacier snow drift, rivals firing items, item row ahead
+  } else if (name === 'battle') {
+    // Balloon battle in the Crystal Cavern: shockwave ring, balloons everywhere,
+    // a seeker orb in flight and rivals down to their last balloon.
+    race.state = 'racing'; race.time = 36.4; race.lap = 1; race.player.lap = 1;
+    race.battle.timeLeft = 84;
+    const base = SEG_LEN * 160; // clear of the banner arch, item row ahead
+    place(race.player, base, -0.2); race.position = ((base % L) + L) % L;
+    race.playerX = -0.2; race.speed = MAX_SPEED * 0.94;
+    race.item = 'shock'; race.itemCount = 1; race.shockT = 0.42;
+    race.player.hits = 5;
+    const bspots = [[8, 0.38, 2], [13, -0.52, 3], [18, 0.15, 1], [24, -0.3, 2], [31, 0.62, 3], [39, -0.6, 2], [48, 0.35, 1], [58, -0.4, 3], [70, 0.55, 2], [84, -0.55, 3], [100, 0.3, 2]];
+    race.racers.slice(1).forEach((r, i) => { place(r, base + SEG_LEN * bspots[i][0], bspots[i][1]); r.balloons = bspots[i][2]; r.hits = 11 - i; });
+    const [nova, kaito, mira] = race.racers.slice(1);
+    nova.itemIcon = 'seeker'; nova.itemPopT = 1.6;
+    kaito.shield = 9; kaito.itemIcon = 'shield'; kaito.itemPopT = 1.5;
+    mira.boostFxT = 1.3; mira.itemIcon = 'warp'; mira.itemPopT = 1.45;
+    race.projectiles.push({ kind: 'seeker', from: nova, target: kaito, t: 0.4, dist: base + SEG_LEN * 3, offset: 0.3 });
+    race.message = '🎈 POP THEIR BALLOONS!'; race.messageT = 3;
+  } else { // cover: Sky Circuit drift through the whole 12-kart field, items flying
     race.state = 'racing'; race.time = 96.7; race.lap = 2; race.player.lap = 2;
     race.bestLap = 55.8;
     const boxSeg = Math.floor(S.track.segments.length * 0.62);
     const base = L + boxSeg * SEG_LEN - SEG_LEN * 15;
     place(race.player, base, -0.25); race.position = ((base % L) + L) % L;
-    race.playerX = -0.25; race.speed = MAX_SPEED * 0.97;
+    race.playerX = -0.25; race.speed = MAX_SPEED * 0.99;
     race.drift = 1; race.driftDir = 1; race.driftCharge = 1.9; race.boostT = 0.9;
-    race.item = 'triple'; race.itemCount = 3;
-    const spots = [[7, 0.22], [13, -0.4], [-6, 0.5], [-13, -0.6], [-20, 0.3], [-28, 0.35], [-38, -0.45], [-50, -0.55], [-64, 0.55], [-80, 0.6], [-98, -0.3]];
-    race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * spots[i][0], spots[i][1]));
+    race.item = 'warp'; race.itemCount = 1;
+    const spots = [[10, 0.42], [6, -0.58], [13, 0.1], [16, -0.3], [20, 0.6], [24, -0.5], [28, 0.3], [33, -0.38], [38, 0.55], [44, -0.5], [52, 0.3]];
+    // Nova + Kaito genuinely lead; the rest are a lap down but visible ahead,
+    // so all 12 karts are in frame with the player running 3rd.
+    race.racers.slice(1).forEach((r, i) => place(r, base + SEG_LEN * spots[i][0] - (i < 2 ? 0 : L), spots[i][1]));
     // Rival item theatre: star + shield + boost flames + icon pops + a seeker orb.
     const [nova, kaito, mira, dario] = race.racers.slice(1);
     nova.starT = 5; nova.itemIcon = 'star'; nova.itemPopT = 1.6;
     kaito.shield = 9; kaito.itemIcon = 'shield'; kaito.itemPopT = 1.5;
-    mira.boostFxT = 1.3; mira.itemIcon = 'boost'; mira.itemPopT = 1.45;
+    mira.boostFxT = 1.3; mira.itemIcon = 'shock'; mira.itemPopT = 1.45;
     dario.itemIcon = 'seeker'; dario.itemPopT = 1.55;
     race.projectiles.push({ kind: 'seeker', from: dario, target: nova, t: 0.4, dist: base + SEG_LEN * 3, offset: 0.25 });
     race.message = ''; race.messageT = 0;
   }
-  S.skyOffset = name === 'ghost' ? 250 : name === 'grid' ? 350 : 900; S.time = 12.5; S.steerVisual = name === 'cover' ? 0.7 : 0;
+  S.skyOffset = name === 'ghost' ? 250 : name === 'grid' ? 350 : name === 'battle' ? 500 : 900; S.time = 12.5; S.steerVisual = name === 'cover' ? 0.7 : 0;
   renderRace(ctx, race, S);
   if (name === 'finish') drawConfetti();
   if (name === 'cover') drawCoverTitle();
@@ -364,8 +455,8 @@ function drawCoverTitle() {
   g.addColorStop(0, '#35f0d0'); g.addColorStop(0.5, '#ff8fb5'); g.addColorStop(1, '#ffd97a');
   ctx.fillStyle = g; ctx.fillText('AURORA APEX KART', W / 2, 168);
   ctx.font = '900 24px system-ui, sans-serif';
-  ctx.strokeText('12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · GHOST TIME TRIAL', W / 2, 206);
-  ctx.fillStyle = '#ffffff'; ctx.fillText('12 RACERS · 6 TRACKS · 9 ITEMS · 4 CUPS · GHOST TIME TRIAL', W / 2, 206);
+  ctx.strokeText('12 RACERS · 8 TRACKS · 12 ITEMS · 5 CUPS · BATTLE + GHOST', W / 2, 206);
+  ctx.fillStyle = '#ffffff'; ctx.fillText('12 RACERS · 8 TRACKS · 12 ITEMS · 5 CUPS · BATTLE + GHOST', W / 2, 206);
   ctx.restore();
 }
 function drawConfetti() {

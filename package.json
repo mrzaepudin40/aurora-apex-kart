@@ -1,1 +1,12 @@
-{"description": "Aurora Apex Kart \u2014 12 racers, 6 tracks, 9 items, 4 cups, ghost time trial. A complete offline kart racer for desktop browsers.", "license": "MIT", "name": "aurora-apex-kart", "private": true, "scripts": {"serve": "node serve.ts", "test": "node --test tests/"}, "type": "module", "version": "2.0.0"}
+{
+  "description": "Aurora Apex Kart \u2014 12 racers, 8 tracks, 12 items, 5 cups, balloon battle, mirror mode, ghost time trial. A complete offline kart racer for desktop browsers.",
+  "license": "MIT",
+  "name": "aurora-apex-kart",
+  "private": true,
+  "scripts": {
+    "serve": "node serve.ts",
+    "test": "node --test tests/game.test.mjs"
+  },
+  "type": "module",
+  "version": "3.0.0"
+}

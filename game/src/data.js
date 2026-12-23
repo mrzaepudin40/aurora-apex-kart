@@ -1,49 +1,68 @@
-// AURORA APEX KART — original data: 6 tracks, 6 player karts, 12 racers, 9 items, 4 cups, time-trial ghost.
+// AURORA APEX KART — original data: 8 tracks, 6 player karts, 12 racers, 12 items, 5 cups,
+// balloon battle, mirror mode and a time-trial ghost. Every track carries its own palette,
+// weather, landmark and roadside sprite set so no two circuits read alike.
 export const TRACKS = [
   { id:'aurora', name:'Aurora Coast', cup:'Dawn Cup', laps:3, difficulty:'★☆☆☆',
     desc:'Sunset shoreline, lighthouse hairpin, aurora ribbons overhead.',
     sky:['#1b2a6b','#7b3f98','#ff7e5f','#feb47b'], sun:'#ffd97a', far:'#3a2a6e', mid:'#274060',
     groundA:'#1f9d74', groundB:'#178a64', road:'#3d4457', roadAlt:'#454d63', rumbleA:'#ff5d73', rumbleB:'#fff3e2',
-    lane:'#ffe9a8', sprite:'pine', accent:'#35f0d0', fog:'rgba(255,150,110,0.16)',
+    lane:'#ffe9a8', sprite:'pine', sprite2:'rock', flora:'#ffd97a', speck:'rgba(255,255,220,0.5)', patch:'rgba(10,80,55,0.35)', accent:'#35f0d0', fog:'rgba(255,150,110,0.16)',
     weather:'aurora', weatherLabel:'Aurora ribbons', landmark:'lighthouse', layout:[[60,0,0],[50,2,10],[40,4,20],[50,-3,10],[60,0,-15],[45,-5,0],[40,5,25],[55,0,0],[50,3,-20],[45,-4,5],[60,0,0],[40,6,15]] },
   { id:'canyon', name:'Neon Canyon', cup:'Dawn Cup', laps:3, difficulty:'★★☆☆',
     desc:'Twilight desert gorge lit by lanterns and neon arches.',
     sky:['#12082e','#3b1054','#8e2a6b','#ff8c42'], sun:'#ffb35c', far:'#4a1e4d', mid:'#6e2a3c',
     groundA:'#c97b3f', groundB:'#b96a33', road:'#4a3a4d', roadAlt:'#54425a', rumbleA:'#ffcf4d', rumbleB:'#3b1054',
-    lane:'#7df9ff', sprite:'cactus', accent:'#ff4dd8', fog:'rgba(255,120,80,0.14)',
+    lane:'#7df9ff', sprite:'cactus', sprite2:'torch', flora:'#ffcf4d', speck:'rgba(255,230,190,0.55)', patch:'rgba(120,55,25,0.35)', accent:'#ff4dd8', fog:'rgba(255,120,80,0.14)',
     weather:'dust', weatherLabel:'Neon dust storm', landmark:'mesa', layout:[[55,0,5],[45,-4,15],[40,-6,-10],[55,0,0],[45,5,20],[40,6,-15],[60,0,-5],[45,-5,10],[50,4,0],[40,-3,-20],[55,0,10],[45,3,0]] },
   { id:'sakura', name:'Sakura Summit', cup:'Blossom Cup', laps:3, difficulty:'★★★☆',
     desc:'Cherry-blossom mountain switchbacks above a sea of clouds.',
     sky:['#274b8f','#5f7fc9','#f2a7c3','#ffe3ec'], sun:'#fff3c4', far:'#5a6fae', mid:'#7d8fc4',
     groundA:'#7ec850', groundB:'#6db844', road:'#565d75', roadAlt:'#606880', rumbleA:'#ff8fb5', rumbleB:'#ffffff',
-    lane:'#ffffff', sprite:'sakura', accent:'#ff6fa5', fog:'rgba(255,200,220,0.18)',
+    lane:'#ffffff', sprite:'sakura', sprite2:'lantern', flora:'#ffb7d5', speck:'rgba(255,255,255,0.6)', patch:'rgba(70,140,60,0.35)', accent:'#ff6fa5', fog:'rgba(255,200,220,0.18)',
     weather:'petals', weatherLabel:'Petal fall', landmark:'pagoda', layout:[[50,0,20],[40,6,30],[35,-7,10],[50,0,-25],[40,-6,15],[35,7,25],[55,0,-10],[40,5,-20],[45,-5,20],[40,6,0],[50,0,-15],[40,-4,10]] },
   { id:'volcano', name:'Ember Volcano', cup:'Blossom Cup', laps:3, difficulty:'★★★★',
     desc:'Lava fields, ash drifts and a caldera rim finale at night.',
     sky:['#0d0518','#2a0a2e','#6e1423','#e85d26'], sun:'#ff7a3c', far:'#38122b', mid:'#4d1a1a',
     groundA:'#3a2a33', groundB:'#33242c', road:'#2e2a38', roadAlt:'#373244', rumbleA:'#ff7a3c', rumbleB:'#ffd97a',
-    lane:'#ffb35c', sprite:'ember', accent:'#ff9a3c', fog:'rgba(255,90,40,0.15)',
+    lane:'#ffb35c', sprite:'ember', sprite2:'torch', flora:'#ffb35c', speck:'rgba(255,170,90,0.6)', patch:'rgba(20,12,18,0.45)', accent:'#ff9a3c', fog:'rgba(255,90,40,0.15)',
     weather:'embers', weatherLabel:'Ember rain', landmark:'caldera', layout:[[55,0,0],[45,5,15],[40,-6,-15],[50,0,20],[40,7,-10],[45,-7,10],[55,0,-20],[40,-5,25],[50,6,0],[40,-4,-15],[55,0,10],[45,4,-5]] },
   { id:'glacier', name:'Frostfall Glacier', cup:'Tempest Cup', laps:3, difficulty:'★★★☆',
     desc:'Snow squalls over a frozen lake, icefall hairpins, aurora overhead.',
     sky:['#071a33','#14406b','#3f8ea6','#cfeef2'], sun:'#eafcff', far:'#1d3a5f', mid:'#2c5a7a',
     groundA:'#dceef5', groundB:'#c3dde9', road:'#3c4a63', roadAlt:'#46566f', rumbleA:'#35c8f0', rumbleB:'#ffffff',
-    lane:'#bfefff', sprite:'frostpine', accent:'#7df9ff', fog:'rgba(190,235,255,0.20)',
+    lane:'#bfefff', sprite:'frostpine', sprite2:'rock', flora:'#ffffff', speck:'rgba(255,255,255,0.85)', patch:'rgba(150,195,220,0.4)', accent:'#7df9ff', fog:'rgba(190,235,255,0.20)',
     weather:'snow', weatherLabel:'Snow squall', landmark:'icefall',
     layout:[[55,0,10],[45,5,20],[40,-6,5],[50,0,-20],[40,6,25],[45,-5,-10],[55,0,15],[40,-7,-15],[50,4,20],[45,-4,-20],[60,0,5],[40,5,-5]] },
   { id:'harbor', name:'Tempest Harbor', cup:'Tempest Cup', laps:3, difficulty:'★★★★',
     desc:'Rain-slick docks, container canyons and a crane-lit harbour finale.',
     sky:['#0a1226','#1d2f52','#3a5a7d','#e88ca0'], sun:'#ffd9c4', far:'#16263f', mid:'#24405c',
     groundA:'#2a4a56', groundB:'#23404b', road:'#2e3548', roadAlt:'#37405a', rumbleA:'#ffd97a', rumbleB:'#ff5d73',
-    lane:'#ffe9a8', sprite:'lamp', accent:'#ffd97a', fog:'rgba(140,180,220,0.18)',
+    lane:'#ffe9a8', sprite:'lamp', sprite2:'container', flora:'#ffd97a', speck:'rgba(200,230,255,0.45)', patch:'rgba(12,30,40,0.45)', accent:'#ffd97a', fog:'rgba(140,180,220,0.18)',
     weather:'rain', weatherLabel:'Harbour rain', landmark:'harbor',
     layout:[[60,0,0],[45,-5,15],[40,6,-10],[50,0,20],[40,-6,-20],[45,7,10],[55,0,-15],[40,5,25],[50,-4,-5],[40,6,-20],[55,0,10],[45,-5,0]] },
+  { id:'crystal', name:'Crystal Cavern', cup:'Skyfall Cup', laps:3, difficulty:'★★★★',
+    desc:'Underground crystal cathedral: glowing geodes, lantern-lit switchbacks, a crystal arch.',
+    sky:['#07031c','#1c0b3d','#3d1663','#123a4d'], sun:'#b8f6ff', far:'#241047', mid:'#33195c',
+    groundA:'#2c1a52', groundB:'#241445', road:'#33304f', roadAlt:'#3d3960', rumbleA:'#35f0d0', rumbleB:'#ff6fd8',
+    lane:'#b8f6ff', sprite:'crystal', sprite2:'lantern', flora:'#7df9ff', speck:'rgba(150,240,255,0.75)', patch:'rgba(10,5,35,0.5)',
+    accent:'#ff6fd8', fog:'rgba(90,60,180,0.20)',
+    weather:'glowspores', weatherLabel:'Glowspore drift', landmark:'crystalarch',
+    layout:[[55,0,-10],[40,6,20],[35,-7,-15],[50,0,25],[40,-6,10],[35,7,-20],[55,0,15],[40,5,-25],[45,-5,20],[40,6,-10],[55,0,5],[40,-4,-5]] },
+  { id:'sky', name:'Sky Circuit', cup:'Skyfall Cup', laps:3, difficulty:'★★★☆',
+    desc:'Floating-island grand prix above the clouds: rainbow bridges, islet gardens, balloon fleet.',
+    sky:['#1c4d9e','#3f8fe0','#7fc4f5','#ffd9ec'], sun:'#fff6d8', far:'#5b8fd6', mid:'#8fb8e8',
+    groundA:'#eaf6ff', groundB:'#d3e9fc', road:'#4a4a72', roadAlt:'#555582', rumbleA:'#ff5d73', rumbleB:'#ffffff',
+    lane:'#ffe9a8', sprite:'islet', sprite2:'balloonpost', flora:'#ffffff', speck:'rgba(255,255,255,0.9)', patch:'rgba(150,200,250,0.26)',
+    accent:'#ff8fb5', fog:'rgba(220,240,255,0.22)',
+    weather:'clouds', weatherLabel:'Cloud sea crossing', landmark:'skyislands',
+    layout:[[60,0,15],[45,-5,25],[40,6,-20],[55,0,30],[40,-6,-15],[45,7,20],[60,0,-25],[40,5,15],[50,-4,-20],[40,6,25],[55,0,-10],[45,-3,5]] },
 ];
 export const CUPS = [
   { name:'Dawn Cup', tracks:['aurora','canyon'], blurb:'Two golden-hour sprints to learn the drift.' },
   { name:'Blossom Cup', tracks:['sakura','volcano'], blurb:'Mountain switchbacks, then the caldera rim.' },
   { name:'Tempest Cup', tracks:['glacier','harbor'], blurb:'Snow squall, then rain-slick harbour docks.' },
-  { name:'Aurora Grand Prix', tracks:['aurora','canyon','sakura','volcano','glacier','harbor'], blurb:'All six tracks. One champion. No mercy.' },
+  { name:'Skyfall Cup', tracks:['crystal','sky'], blurb:'A crystal cathedral underground, then islands in the sky.' },
+  { name:'Aurora Grand Prix', tracks:['aurora','canyon','sakura','volcano','glacier','harbor','crystal','sky'], blurb:'All eight tracks. One champion. No mercy.' },
 ];
 export const KARTS = [
   { id:'comet', name:'Comet GT', color:'#ff5d73', trim:'#ffd97a', speed:8, accel:7, handling:7, weight:6, blurb:'Balanced all-rounder with a brave top end.' },
@@ -72,13 +91,16 @@ export const ITEMS = [
   { id:'frost', name:'Frost Wave', icon:'❄', color:'#bfefff', desc:'Freezes every rival ahead briefly.' },
   { id:'star', name:'Aurora Star', icon:'★', color:'#35f0d0', desc:'Invincible, faster, rivals bounce off.' },
   { id:'bolt', name:'Storm Bolt', icon:'⚡', color:'#ffe14d', desc:'Lightning shrinks the whole field.' },
+  { id:'oil', name:'Oil Slick Trio', icon:'🛢', color:'#5a6b8a', desc:'Drops three spin-out slicks behind you.' },
+  { id:'shock', name:'Shockwave Horn', icon:'📯', color:'#ff9a3c', desc:'A blast ring spins every kart close by.' },
+  { id:'warp', name:'Warp Gate', icon:'🌀', color:'#b78bff', desc:'Teleport down the road in a flash.' },
 ];
 export const itemById = id => ITEMS.find(i => i.id === id);
 export function rollItem(position, rng = Math.random) {
   // Rubber-band table: leaders get defence, tail-enders get fireworks.
-  const table = position <= 2 ? ['thorn','shield','boost','thorn','shield']
-    : position <= 5 ? ['boost','seeker','shield','thorn','triple','frost']
-    : position <= 8 ? ['triple','seeker','magnet','frost','boost','star']
-    : ['star','bolt','magnet','triple','seeker','frost'];
+  const table = position <= 2 ? ['thorn','shield','boost','oil','shield','shock']
+    : position <= 5 ? ['boost','seeker','shield','thorn','triple','frost','oil','shock']
+    : position <= 8 ? ['triple','seeker','magnet','frost','boost','star','warp','shock']
+    : ['star','bolt','magnet','triple','seeker','frost','warp','warp'];
   return table[Math.floor(rng() * table.length)];
 }
